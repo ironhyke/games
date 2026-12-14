@@ -412,17 +412,17 @@ button {
 .board-container {
   position: relative;
   width: 100%;
-  max-width: min(96vw, calc(100dvh - 300px), 460px);
-  min-width: 260px;
+  max-width: min(98vw, calc(100dvh - 245px), 520px);
+  min-width: 280px;
   margin: 0 auto;
 }
 
 @media (min-width: 1024px) {
   .game-layout {
-    grid-template-columns: 270px minmax(420px, 560px) 300px;
+    grid-template-columns: 255px minmax(520px, 680px) 285px;
     justify-content: center;
-    padding: 10px 14px;
-    gap: 12px;
+    padding: 8px 14px;
+    gap: 14px;
   }
   .game-col-players { order: 1; }
   .game-col-board { order: 2; }
@@ -432,7 +432,7 @@ button {
     display: none;
   }
   .board-container {
-    max-width: min(100%, calc(100dvh - 235px), 540px);
+    max-width: min(100%, calc(100dvh - 185px), 660px);
   }
 }
 
@@ -491,8 +491,8 @@ button {
   position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: 18px;
-  padding: 6px;
+  border-radius: 16px;
+  padding: 4px;
   background: var(--bg-card);
   border: 2px solid var(--border-color);
   box-shadow: var(--shadow-lg);
