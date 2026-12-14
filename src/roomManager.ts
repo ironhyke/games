@@ -373,6 +373,7 @@ export class RoomManager {
       room.state.lastMove = null;
       room.state.legalMoves = [];
       room.state.currentRoll = null;
+      room.state.lastRoll = null;
       room.state.turnDeadlineAt = null;
       room.state.orbs = [];
       appendLog(room.state, {
