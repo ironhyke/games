@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { COLORS, Color, GameState, RoomConfig } from '../shared/index.js';
-import { Check, Copy, Crown, Eye, LogOut, Play, Shield, Sparkles } from 'lucide-react';
+import { Check, Copy, Crown, Eye, ImagePlus, LogOut, Play, Shield, Sparkles } from 'lucide-react';
 
 interface LobbyScreenProps {
   state: GameState;
@@ -9,6 +9,7 @@ interface LobbyScreenProps {
   onSelectColor: (color: Color | null) => void;
   onToggleReady: () => void;
   onUpdateConfig: (patch: Partial<RoomConfig>) => void;
+  onUploadMeme: (title: string, dataUrl: string) => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
   onRemovePlayer: (playerId: string) => void;
@@ -28,6 +29,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onSelectColor,
   onToggleReady,
   onUpdateConfig,
+  onUploadMeme,
   onStartGame,
   onLeaveRoom,
   onRemovePlayer,
@@ -339,6 +341,86 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             onChange={(e) => onUpdateConfig({ powerUpsEnabled: e.target.checked })}
           />
         </label>
+
+        <label className="switch-row" style={{ cursor: isHost ? 'pointer' : 'default' }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Victory Memes</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              Show a celebratory meme overlay when a player wins
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            disabled={!isHost}
+            checked={state.config.memesEnabled}
+            onChange={(e) => onUpdateConfig({ memesEnabled: e.target.checked })}
+          />
+        </label>
+
+        {state.config.memesEnabled && (
+          <>
+            <label className="switch-row" style={{ cursor: isHost ? 'pointer' : 'default' }}>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>Meme on First Pin Home</div>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                  Also celebrate when a player lands their very first pin in Home
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                disabled={!isHost}
+                checked={state.config.memeOnFirstHome}
+                onChange={(e) => onUpdateConfig({ memeOnFirstHome: e.target.checked })}
+              />
+            </label>
+
+            <label className="switch-row" style={{ cursor: isHost ? 'pointer' : 'default' }}>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>Last-Place Reaction Meme</div>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                  Show a mini reaction meme for the trailing player
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                disabled={!isHost}
+                checked={state.config.memeShowLoserReaction}
+                onChange={(e) => onUpdateConfig({ memeShowLoserReaction: e.target.checked })}
+              />
+            </label>
+
+            <div className="switch-row" style={{ flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <ImagePlus size={15} /> Custom Victory Meme (Optional)
+                </div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                  PNG/GIF/WebP under 200 KB • {state.uploadedMemes.length} uploaded in room
+                </div>
+              </div>
+              <label className="btn btn-secondary" style={{ padding: '7px 12px', fontSize: '0.8rem' }}>
+                Upload
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif,image/webp"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === 'string') {
+                        onUploadMeme(file.name.replace(/\.[^.]+$/, ''), reader.result);
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

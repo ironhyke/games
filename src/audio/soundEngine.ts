@@ -104,6 +104,40 @@ class SoundEngine {
     this.playTone(180, 0.18, 'square', 0.1, 0.06, 70);
   }
 
+  playCaptureTier(tier: 1 | 2 | 3 | 4 | 5): void {
+    if (this.muted) return;
+    if (tier === 1) {
+      // Light tap / cartoon boink
+      this.playTone(460, 0.1, 'triangle', 0.13, 0, 210);
+      this.playTone(620, 0.08, 'sine', 0.1, 0.08, 320);
+    } else if (tier === 2) {
+      // Medium slam + squash
+      this.playTone(260, 0.16, 'sawtooth', 0.14, 0, 85);
+      this.playTone(380, 0.22, 'triangle', 0.12, 0.1, 110);
+    } else if (tier === 3) {
+      // Heavy thunder crack + anvil clang
+      this.playTone(180, 0.28, 'sawtooth', 0.16, 0, 55);
+      this.playTone(880, 0.18, 'square', 0.11, 0.09, 440);
+      this.playTone(587, 0.25, 'triangle', 0.12, 0.16, 220);
+    } else if (tier === 4) {
+      // Brutal cannon boom + debris scatter
+      this.playTone(140, 0.42, 'sawtooth', 0.18, 0, 40);
+      this.playTone(240, 0.24, 'square', 0.12, 0.15, 75);
+      [740, 620, 520, 420].forEach((f, i) => {
+        this.playTone(f, 0.11, 'triangle', 0.09, 0.25 + i * 0.08, f * 0.6);
+      });
+    } else {
+      // Tier 5: Dramatic impact + cartoon sad trombone (wah-wah-wah-waaaah)
+      this.playTone(150, 0.35, 'sawtooth', 0.17, 0, 45);
+      const notes = [311.13, 293.66, 277.18, 261.63];
+      const delays = [0.38, 0.72, 1.06, 1.42];
+      notes.forEach((f, i) => {
+        const dur = i === 3 ? 0.85 : 0.28;
+        this.playTone(f, dur, 'sawtooth', 0.11, delays[i], i === 3 ? f * 0.86 : f * 0.96);
+      });
+    }
+  }
+
   playHomeChime(): void {
     [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
       this.playTone(freq, 0.18, 'triangle', 0.14, idx * 0.07);

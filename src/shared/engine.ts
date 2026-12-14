@@ -80,6 +80,7 @@ export function createLobbyGameState(roomCode: string, config?: Partial<RoomConf
     logs: [],
     legalMoves: [],
     lastMove: null,
+    uploadedMemes: [],
   };
 }
 
@@ -607,7 +608,7 @@ export function applyTokenMove(
 
   // Check captures & shielded blocks on destination track square
   const destTrackIdx = progressToTrackIndex(player.color, toProgress);
-  const captured: Array<{ color: Color; tokenId: number; fromTrackIndex: number }> = [];
+  const captured: Array<{ color: Color; tokenId: number; fromTrackIndex: number; progressLost: number }> = [];
   const blockedByShield: Array<{ color: Color; tokenId: number }> = [];
 
   if (destTrackIdx !== null && !isSafeTrackIndex(destTrackIdx)) {
@@ -626,11 +627,17 @@ export function applyTokenMove(
               message: `${opp.nickname}'s Shield blocked ${player.nickname}'s capture!`,
             });
           } else {
+            const progressLost = Math.max(0, oppToken.progress);
             oppToken.progress = -1;
             oppToken.shieldedUntilTurn = null;
             player.stats.captures += 1;
             opp.stats.capturedCount += 1;
-            captured.push({ color: opp.color, tokenId: oppToken.id, fromTrackIndex: destTrackIdx });
+            captured.push({
+              color: opp.color,
+              tokenId: oppToken.id,
+              fromTrackIndex: destTrackIdx,
+              progressLost,
+            });
           }
         }
       }

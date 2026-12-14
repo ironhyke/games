@@ -1,0 +1,68 @@
+{
+  "memes": [
+    {
+      "id": "local-vic-1",
+      "file": "victory-crown.svg",
+      "title": "Bow To The Champion",
+      "tags": ["victory", "winner"],
+      "category": "victory",
+      "rating": "g"
+    },
+    {
+      "id": "local-vic-2",
+      "file": "victory-micdrop.svg",
+      "title": "Absolute Mic Drop",
+      "tags": ["mic drop", "celebration"],
+      "category": "victory",
+      "rating": "g"
+    },
+    {
+      "id": "local-vic-3",
+      "file": "victory-dance.svg",
+      "title": "Victory Boogie",
+      "tags": ["celebration", "victory"],
+      "category": "victory",
+      "rating": "g"
+    },
+    {
+      "id": "local-vic-4",
+      "file": "victory-shades.svg",
+      "title": "Deal With It",
+      "tags": ["winner", "cool"],
+      "category": "victory",
+      "rating": "g"
+    },
+    {
+      "id": "local-vic-5",
+      "file": "victory-rocket.svg",
+      "title": "To The Moon!",
+      "tags": ["celebration", "winner"],
+      "category": "victory",
+      "rating": "g"
+    },
+    {
+      "id": "local-vic-6",
+      "file": "victory-fireworks.svg",
+      "title": "Grand Finale!",
+      "tags": ["victory", "celebration"],
+      "category": "victory",
+      "rating": "g"
+    },
+    {
+      "id": "local-lose-1",
+      "file": "loser-oof.svg",
+      "title": "Big Oof",
+      "tags": ["oops", "defeat"],
+      "category": "loser",
+      "rating": "g"
+    },
+    {
+      "id": "local-lose-2",
+      "file": "loser-violin.svg",
+      "title": "World's Smallest Violin",
+      "tags": ["sad trombone", "crying cartoon"],
+      "category": "loser",
+      "rating": "g"
+    }
+  ]
+}

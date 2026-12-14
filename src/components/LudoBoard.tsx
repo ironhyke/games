@@ -58,8 +58,32 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     progress: number;
     stepIdx: number;
   } | null>(null);
+  const [returningTokens, setReturningTokens] = useState<
+    Array<{ color: Color; tokenId: number; progress: number }>
+  >([]);
   const [bonkEffects, setBonkEffects] = useState<Array<{ id: string; xPct: number; yPct: number }>>([]);
   const lastProcessedMoveId = useRef<string | null>(null);
+
+  const triggerVictimReturn = (
+    captured: Array<{ color: Color; tokenId: number; progressLost: number }>,
+  ) => {
+    if (captured.length === 0) return;
+    setReturningTokens(
+      captured.map((c) => ({ color: c.color, tokenId: c.tokenId, progress: c.progressLost })),
+    );
+    window.setTimeout(() => {
+      setReturningTokens(
+        captured.map((c) => ({
+          color: c.color,
+          tokenId: c.tokenId,
+          progress: Math.max(0, Math.floor(c.progressLost * 0.4)),
+        })),
+      );
+    }, 380);
+    window.setTimeout(() => {
+      setReturningTokens([]);
+    }, 820);
+  };
 
   useEffect(() => {
     const move = state.lastMove;
@@ -75,6 +99,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           ...prev,
           { id: effId, xPct: ((dest.col + 0.5) / 15) * 100, yPct: ((dest.row + 0.5) / 15) * 100 },
         ]);
+        triggerVictimReturn(move.captured);
         setTimeout(() => {
           setBonkEffects((prev) => prev.filter((e) => e.id !== effId));
         }, 1250);
@@ -113,6 +138,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
                 yPct: ((dest.row + 0.5) / 15) * 100,
               },
             ]);
+            triggerVictimReturn(move.captured);
             window.setTimeout(() => {
               setBonkEffects((prev) => prev.filter((e) => e.id !== effId));
             }, 1250);
@@ -183,7 +209,14 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       for (const token of player.tokens) {
         const isAnim =
           animatingToken?.color === player.color && animatingToken?.tokenId === token.id;
-        const effectiveProgress = isAnim ? animatingToken.progress : token.progress;
+        const returning = returningTokens.find(
+          (r) => r.color === player.color && r.tokenId === token.id,
+        );
+        const effectiveProgress = isAnim
+          ? animatingToken.progress
+          : returning
+            ? returning.progress
+            : token.progress;
         rawTokens.push({
           playerId: player.id,
           color: player.color,
@@ -191,7 +224,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           progress: effectiveProgress,
           shielded: isTokenShielded(token, state.turnCount),
           coord: getTokenCoord(player.color, token.id, effectiveProgress),
-          isAnimating: isAnim,
+          isAnimating: isAnim || Boolean(returning),
         });
       }
     }
@@ -276,7 +309,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     // Draw clickable legal tokens on top of others
     out.sort((a, b) => Number(a.isLegal) - Number(b.isLegal));
     return out;
-  }, [state.players, state.turnCount, state.config.blockRule, animatingToken, isMyTurnToMove, currentColor, legalTokenIds]);
+  }, [state.players, state.turnCount, state.config.blockRule, animatingToken, returningTokens, isMyTurnToMove, currentColor, legalTokenIds]);
 
   // Helper to check if a track square is a colored start square
   const startColorByIndex = useMemo(() => {

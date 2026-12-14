@@ -58,6 +58,17 @@ export interface RoomConfig {
   bonusRollOnCaptureOrHome: boolean;
   continueAfterFirstWin: boolean;
   powerUpsEnabled: boolean;
+  memesEnabled: boolean;
+  memeOnFirstHome: boolean;
+  memeShowLoserReaction: boolean;
+}
+
+export interface UploadedMeme {
+  id: string;
+  uploaderId: string;
+  uploaderName: string;
+  title: string;
+  dataUrl: string;
 }
 
 export type GamePhase = 'lobby' | 'playing' | 'finished';
@@ -120,6 +131,7 @@ export interface GameState {
   logs: GameLogEntry[];
   legalMoves: LegalMove[];
   lastMove: MoveResult | null;
+  uploadedMemes: UploadedMeme[];
 }
 
 export interface MoveResult {
@@ -130,7 +142,7 @@ export interface MoveResult {
   fromProgress: number;
   toProgress: number;
   pathProgresses: number[];
-  captured: Array<{ color: Color; tokenId: number; fromTrackIndex: number }>;
+  captured: Array<{ color: Color; tokenId: number; fromTrackIndex: number; progressLost: number }>;
   blockedByShield: Array<{ color: Color; tokenId: number }>;
   reachedHome: boolean;
   playerFinished: boolean;
@@ -171,4 +183,7 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   bonusRollOnCaptureOrHome: true,
   continueAfterFirstWin: true,
   powerUpsEnabled: false,
+  memesEnabled: true,
+  memeOnFirstHome: false,
+  memeShowLoserReaction: true,
 };

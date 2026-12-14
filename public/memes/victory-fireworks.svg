@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">
+  <rect width="400" height="260" rx="20" fill="#7c2d12"/>
+  <text x="200" y="132" text-anchor="middle" font-size="90">🏆🎆🥳
+    <animateTransform attributeName="transform" type="rotate" values="-4 200 115;4 200 115;-4 200 115" dur="0.9s" repeatCount="indefinite"/>
+  </text>
+  <text x="200" y="222" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="27" fill="#fde047">GG EZ CHAMPION!</text>
+</svg>

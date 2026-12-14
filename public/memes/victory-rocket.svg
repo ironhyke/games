@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">
+  <rect width="400" height="260" rx="20" fill="#312e81"/>
+  <text x="200" y="130" text-anchor="middle" font-size="95">🚀✨
+    <animateTransform attributeName="transform" type="translate" values="0,12;0,-14;0,12" dur="0.8s" repeatCount="indefinite"/>
+  </text>
+  <text x="200" y="222" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="27" fill="#a5f3fc">UNSTOPPABLE!</text>
+</svg>
