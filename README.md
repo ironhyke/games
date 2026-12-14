@@ -76,3 +76,38 @@ npm test
 docker build -t ludo-party .
 docker run -p 3001:3001 ludo-party
 ```
+
+---
+
+## Customizing "Savage Captures" & Victory Memes
+
+### 1. Tweaking Capture Tiers & Meme Categories (No Rebuild Needed)
+Edit [client/public/config/events.config.json](client/public/config/events.config.json) (and [shared/src/eventsConfig.json](shared/src/eventsConfig.json) for server defaults):
+- Adjust `minProgress`, `maxProgress`, `caption`, `durationMs` (<= 2500 ms for Tiers 1–4, <= 3500 ms for Tier 5), and `component` for each tier.
+- Update `memes.durationMs`, `memes.safeRating` (`"g"` or `"pg"`), `memes.victoryCategories`, or `memes.loserCategories`.
+
+### 2. Adding a New Capture Animation Component
+1. Create a React component in `client/src/components/captures/` accepting `CaptureAnimationProps` (`event`, `tierConfig`).
+2. Register it in `TIER_COMPONENT_REGISTRY` inside `client/src/components/captures/CaptureOverlay.tsx`.
+3. Reference the component name in `events.config.json`.
+
+### 3. Adding Local Victory / Loser Memes
+1. Drop `.mp4`, `.webm`, `.gif`, `.webp`, or `.svg` clips into `client/public/memes/`.
+2. Add an entry to `client/public/memes/manifest.json`:
+   ```json
+   {
+     "id": "my-clip-1",
+     "file": "my-clip.mp4",
+     "title": "Total Victory",
+     "tags": ["victory", "celebration"],
+     "category": "victory",
+     "rating": "g"
+   }
+   ```
+
+### 4. Enabling GIPHY or Tenor Official APIs (Optional)
+Set either environment variable on the frontend (e.g. in Vercel or `client/.env.production`):
+- `VITE_GIPHY_API_KEY=<your-giphy-key>`
+- `VITE_TENOR_API_KEY=<your-tenor-key>`
+
+If no API key is set, the `MemeProvider` falls back automatically to the built-in local meme library. Players can also upload small custom images/GIFs (< 200 KB) directly in the Lobby.

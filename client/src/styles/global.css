@@ -776,3 +776,283 @@ button {
   font-size: 0.72rem;
   font-weight: 700;
 }
+
+
+/* Savage Captures Overlays (Tiers 1-5) */
+.capture-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 20px;
+  background: rgba(12, 16, 32, 0.72);
+  backdrop-filter: blur(5px);
+  cursor: pointer;
+  user-select: none;
+}
+
+.capture-overlay.tier-3 {
+  animation: capScreenShake 420ms ease-in-out 2;
+}
+
+.capture-overlay.tier-4,
+.capture-overlay.tier-5 {
+  background: radial-gradient(circle, rgba(20, 12, 36, 0.8), rgba(4, 6, 14, 0.94));
+}
+
+.capture-overlay.reduced {
+  background: rgba(255, 255, 255, 0.22);
+  animation: capReducedFlash 360ms ease-out;
+}
+
+@keyframes capReducedFlash {
+  0% { background: rgba(255, 255, 255, 0.65); }
+  100% { background: rgba(12, 16, 32, 0.65); }
+}
+
+@keyframes capScreenShake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-8px, 5px); }
+  40% { transform: translate(8px, -6px); }
+  60% { transform: translate(-6px, -4px); }
+  80% { transform: translate(6px, 5px); }
+}
+
+.cap-stage,
+.cap-reduced-card {
+  position: relative;
+  width: min(92vw, 440px);
+  padding: 26px 20px;
+  border-radius: 24px;
+  background: var(--bg-card);
+  border: 3px solid var(--border-color);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.cap-tier-3 { border-color: #f59e0b; }
+.cap-tier-4 { border-color: #ef4444; }
+.cap-tier-5 { border-color: #ec4899; box-shadow: 0 0 40px rgba(236, 72, 153, 0.45); }
+
+.cap-actors {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  min-height: 70px;
+}
+
+.cap-pin {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 4px solid #fff;
+  box-shadow: var(--shadow-md);
+  display: inline-block;
+}
+.cap-pin-red { background: #ef4444; }
+.cap-pin-green { background: #10b981; }
+.cap-pin-yellow { background: #f59e0b; }
+.cap-pin-blue { background: #3b82f6; }
+
+.cap-flick-attacker { animation: capFlickAttacker 650ms ease-out forwards; }
+.cap-flick-victim { animation: capFlickVictim 850ms ease-in forwards; }
+@keyframes capFlickAttacker {
+  0% { transform: translateX(-30px); }
+  50% { transform: translateX(18px) scale(1.15); }
+  100% { transform: translateX(0); }
+}
+@keyframes capFlickVictim {
+  0% { transform: translate(0, 0) rotate(0); opacity: 1; }
+  100% { transform: translate(110px, -70px) rotate(320deg) scale(0.3); opacity: 0; }
+}
+
+.cap-slam-attacker { animation: capSlam 700ms cubic-bezier(0.22, 1.5, 0.36, 1) forwards; }
+.cap-squash-victim { animation: capSquash 850ms ease-out forwards; }
+@keyframes capSlam {
+  0% { transform: translateY(-55px) scale(1.2); }
+  65% { transform: translateY(10px) scale(1.05); }
+  100% { transform: translateY(0); }
+}
+@keyframes capSquash {
+  0%, 40% { transform: scale(1, 1); }
+  100% { transform: scale(1.45, 0.35) translateY(20px); opacity: 0.7; }
+}
+
+.cap-anvil-drop {
+  font-size: 2.2rem;
+  animation: capSlam 650ms ease-in forwards;
+}
+.cap-shatter-victim {
+  animation: capShatter 950ms ease-out forwards;
+}
+@keyframes capShatter {
+  0%, 35% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1.6) rotate(45deg); opacity: 0; filter: blur(4px); }
+}
+
+.cap-zoom-frame {
+  width: 100%;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--bg-card-alt);
+  animation: capSlowZoom 1.9s ease-out forwards;
+}
+@keyframes capSlowZoom {
+  0% { transform: scale(0.92); }
+  100% { transform: scale(1.07); }
+}
+
+.cap-cannon-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: 2.2rem;
+}
+.cap-cannon-victim {
+  animation: capFlickVictim 1.2s ease-out 0.35s forwards;
+}
+
+.cap-tragedy-banner {
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #ec4899;
+}
+.cap-tragedy-scene {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 24px;
+  font-size: 2.2rem;
+}
+.cap-reach-victim {
+  animation: capReachTragedy 2.4s ease-in-out forwards;
+}
+@keyframes capReachTragedy {
+  0% { transform: translateX(40px); opacity: 1; }
+  45% { transform: translateX(-35px) scale(1.1); opacity: 1; }
+  65% { transform: translateX(-30px) rotate(-20deg) scale(1.2); opacity: 1; }
+  100% { transform: translateX(90px) rotate(540deg) scale(0.15); opacity: 0; }
+}
+
+.cap-caption {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.05;
+}
+.cap-caption-3 { color: #f59e0b; }
+.cap-caption-4 { color: #ef4444; font-size: 2.2rem; }
+.cap-caption-5 { color: #ec4899; font-size: 2.4rem; }
+
+.cap-sub {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+.cap-skip-hint {
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.78);
+  font-weight: 600;
+}
+
+/* Victory Meme Overlay */
+.victory-meme-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(8, 12, 24, 0.78);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.victory-meme-card {
+  position: relative;
+  width: min(94vw, 480px);
+  background: var(--bg-card);
+  border: 3px solid var(--accent);
+  border-radius: 24px;
+  padding: 20px;
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.victory-meme-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.victory-meme-headline {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1.75rem;
+  font-weight: 700;
+  padding-right: 28px;
+}
+
+.victory-meme-media-wrap {
+  width: 100%;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--bg-card-alt);
+}
+
+.victory-meme-media {
+  width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  display: block;
+}
+
+.victory-meme-fallback {
+  padding: 36px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.victory-unmute-btn {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.loser-reaction-pill {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--bg-card-alt);
+  border: 1px solid var(--border-color);
+}
+
+.loser-reaction-thumb {
+  width: 68px;
+  height: 46px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+}

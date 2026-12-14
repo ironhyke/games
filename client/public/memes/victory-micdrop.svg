@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">
+  <rect width="400" height="260" rx="20" fill="#0f172a"/>
+  <circle cx="200" cy="110" r="85" fill="#38bdf8" opacity="0.2">
+    <animate attributeName="r" values="70;95;70" dur="1.1s" repeatCount="indefinite"/>
+  </circle>
+  <g transform="translate(200,90)">
+    <animateTransform attributeName="transform" type="translate" values="200,70;200,145;200,136" dur="1.1s" repeatCount="indefinite"/>
+    <circle cx="0" cy="-16" r="18" fill="#e2e8f0" stroke="#475569" stroke-width="4"/>
+    <rect x="-7" y="0" width="14" height="42" rx="4" fill="#334155"/>
+  </g>
+  <text x="200" y="222" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="30" fill="#38bdf8">*MIC DROP*</text>
+</svg>

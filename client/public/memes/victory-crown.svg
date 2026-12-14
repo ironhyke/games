@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4f46e5"/><stop offset="100%" stop-color="#ec4899"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="260" rx="20" fill="url(#bg1)"/>
+  <g transform="translate(200,115)">
+    <animateTransform attributeName="transform" type="translate" values="200,118;200,104;200,118" dur="0.9s" repeatCount="indefinite"/>
+    <polygon points="-70,35 -55,-35 -20,5 0,-45 20,5 55,-35 70,35" fill="#fbbf24" stroke="#fff" stroke-width="5"/>
+    <circle cx="-55" cy="-42" r="9" fill="#fef08a"/>
+    <circle cx="0" cy="-52" r="11" fill="#fef08a"/>
+    <circle cx="55" cy="-42" r="9" fill="#fef08a"/>
+  </g>
+  <text x="200" y="218" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="28" fill="#fff" stroke="#1e1b4b" stroke-width="2">CROWN THE ROYALTY!</text>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">
+  <rect width="320" height="200" rx="18" fill="#1e1b4b"/>
+  <text x="160" y="102" text-anchor="middle" font-size="70">🎻😢
+    <animateTransform attributeName="transform" type="rotate" values="-5 160 90;5 160 90;-5 160 90" dur="1s" repeatCount="indefinite"/>
+  </text>
+  <text x="160" y="168" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="20" fill="#cbd5e1">SAD TROMBONE NOISES</text>
+</svg>

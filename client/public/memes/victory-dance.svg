@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">
+  <rect width="400" height="260" rx="20" fill="#059669"/>
+  <text x="200" y="135" text-anchor="middle" font-size="92">🕺🎉💃
+    <animateTransform attributeName="transform" type="scale" values="1;1.08;1" additive="sum" dur="0.7s" repeatCount="indefinite"/>
+  </text>
+  <text x="200" y="222" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="27" fill="#fef08a">VICTORY BOOGIE!</text>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">
+  <rect width="400" height="260" rx="20" fill="#1e293b"/>
+  <circle cx="200" cy="115" r="56" fill="#fbbf24"/>
+  <path d="M175 135 Q200 155 225 135" fill="none" stroke="#1e293b" stroke-width="6" stroke-linecap="round"/>
+  <g>
+    <animateTransform attributeName="transform" type="translate" values="0,-60;0,0;0,0" dur="1.2s" repeatCount="indefinite"/>
+    <rect x="155" y="92" width="40" height="22" rx="4" fill="#020617"/>
+    <rect x="205" y="92" width="40" height="22" rx="4" fill="#020617"/>
+    <rect x="195" y="97" width="10" height="6" fill="#020617"/>
+  </g>
+  <text x="200" y="222" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="28" fill="#ffffff">DEAL WITH IT 😎</text>
+</svg>

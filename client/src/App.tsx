@@ -1,19 +1,27 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AVATAR_OPTIONS,
+  CaptureEventPayload,
   ChatMessage,
   Color,
+  DEFAULT_EVENTS_CONFIG,
   EmojiReaction,
+  EventsConfig,
   GameState,
+  GameWonEventPayload,
   PowerUpType,
   RoomConfig,
 } from '@ludo/shared';
-import { HelpCircle, Moon, Music, Palette, Sun, Volume2, VolumeX, X } from 'lucide-react';
+import { HelpCircle, Moon, Music, Palette, Settings, Sun, Volume2, VolumeX, X } from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
+import { CaptureOverlay } from './components/captures/CaptureOverlay';
 import { GameScreen } from './components/GameScreen';
 import { LandingScreen } from './components/LandingScreen';
 import { LobbyScreen } from './components/LobbyScreen';
 import { BoardTheme } from './components/LudoBoard';
+import { PlayerPreferences, SettingsModal } from './components/SettingsModal';
+import { VictoryMemeOverlay } from './components/VictoryMemeOverlay';
+import { loadMemesForCategory } from './memes/memeService';
 import {
   clearStoredSession,
   emitWithAck,
@@ -35,7 +43,39 @@ export default function App() {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [reactions, setReactions] = useState<EmojiReaction[]>([]);
   const [showRules, setShowRules] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [socketConnected, setSocketConnected] = useState(() => getSocket().connected);
+  const [eventsConfig, setEventsConfig] = useState<EventsConfig>(DEFAULT_EVENTS_CONFIG);
+  const [activeCapture, setActiveCapture] = useState<CaptureEventPayload | null>(null);
+  const [activeWinMeme, setActiveWinMeme] = useState<GameWonEventPayload | null>(null);
+
+  const [prefs, setPrefs] = useState<PlayerPreferences>(() => {
+    try {
+      const raw = localStorage.getItem('ludo_player_prefs');
+      if (raw) return { reducedEffects: false, memesEnabled: true, memeSource: 'auto', memeRating: 'g', showLoserReaction: true, ...JSON.parse(raw) };
+    } catch {
+      // ignore
+    }
+    return {
+      reducedEffects: false,
+      memesEnabled: true,
+      memeSource: 'auto',
+      memeRating: 'g',
+      showLoserReaction: true,
+    };
+  });
+
+  const updatePrefs = useCallback((patch: Partial<PlayerPreferences>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem('ludo_player_prefs', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   const [uiTheme, setUiTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('ludo_ui_theme');
@@ -58,6 +98,40 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('ludo_board_theme', boardTheme);
   }, [boardTheme]);
+
+  // Load runtime events config so tiers, durations, and meme categories can be tweaked without rebuilding
+  useEffect(() => {
+    fetch('/config/events.config.json')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg: EventsConfig | null) => {
+        if (cfg && Array.isArray(cfg.captureTiers) && cfg.memes) {
+          setEventsConfig(cfg);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Preload victory & loser memes during gameplay so overlays appear instantaneously
+  useEffect(() => {
+    if (!gameState || gameState.phase !== 'playing') return;
+    if (!prefs.memesEnabled || !gameState.config.memesEnabled) return;
+    loadMemesForCategory(
+      'victory',
+      prefs.memeSource,
+      prefs.memeRating,
+      eventsConfig,
+      gameState.uploadedMemes,
+    ).catch(() => {});
+    loadMemesForCategory('loser', prefs.memeSource, prefs.memeRating, eventsConfig).catch(() => {});
+  }, [
+    gameState?.phase,
+    gameState?.config.memesEnabled,
+    gameState?.uploadedMemes,
+    prefs.memesEnabled,
+    prefs.memeSource,
+    prefs.memeRating,
+    eventsConfig,
+  ]);
 
   const showError = useCallback((msg: string) => {
     setError(msg);
@@ -83,6 +157,16 @@ export default function App() {
       window.setTimeout(() => {
         setReactions((prev) => prev.filter((r) => r.id !== reaction.id));
       }, 2250);
+    };
+
+    const onCapture = (payload: CaptureEventPayload) => {
+      window.setTimeout(() => {
+        setActiveCapture(payload);
+      }, 280);
+    };
+
+    const onGameWon = (payload: GameWonEventPayload) => {
+      setActiveWinMeme(payload);
     };
 
     const tryAutoRejoin = async () => {
@@ -123,6 +207,8 @@ export default function App() {
     socket.on('room:state', onState);
     socket.on('chat:message', onChat);
     socket.on('emoji:reaction', onEmoji);
+    socket.on('CAPTURE', onCapture);
+    socket.on('GAME_WON', onGameWon);
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
 
@@ -135,6 +221,8 @@ export default function App() {
       socket.off('room:state', onState);
       socket.off('chat:message', onChat);
       socket.off('emoji:reaction', onEmoji);
+      socket.off('CAPTURE', onCapture);
+      socket.off('GAME_WON', onGameWon);
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
     };
@@ -288,6 +376,10 @@ export default function App() {
             {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
           </button>
 
+          <button type="button" className="icon-btn" onClick={() => setShowSettings(true)} title="Settings">
+            <Settings size={15} />
+          </button>
+
           <button type="button" className="icon-btn" onClick={() => setShowRules(true)} title="How to play">
             <HelpCircle size={15} />
           </button>
@@ -313,6 +405,9 @@ export default function App() {
             onSelectColor={(color: Color | null) => runAction('lobby:selectColor', { color })}
             onToggleReady={() => runAction('lobby:ready', {})}
             onUpdateConfig={(patch: Partial<RoomConfig>) => runAction('lobby:updateConfig', patch)}
+            onUploadMeme={(title: string, dataUrl: string) =>
+              runAction('lobby:uploadMeme', { title, dataUrl })
+            }
             onStartGame={() => runAction('game:start', {})}
             onLeaveRoom={handleLeaveRoom}
             onRemovePlayer={(targetPlayerId: string) =>
@@ -340,6 +435,39 @@ export default function App() {
           />
         )}
       </main>
+
+      {activeCapture && (
+        <CaptureOverlay
+          event={activeCapture}
+          eventsConfig={eventsConfig}
+          reducedEffects={prefs.reducedEffects}
+          onComplete={() => setActiveCapture(null)}
+        />
+      )}
+
+      {activeWinMeme && prefs.memesEnabled && (gameState?.config.memesEnabled ?? true) && (
+        <VictoryMemeOverlay
+          event={activeWinMeme}
+          eventsConfig={eventsConfig}
+          memeSource={prefs.memeSource}
+          memeRating={prefs.memeRating}
+          showLoserReaction={prefs.showLoserReaction && (gameState?.config.memeShowLoserReaction ?? true)}
+          uploadedMemes={gameState?.uploadedMemes ?? []}
+          onClose={() => setActiveWinMeme(null)}
+        />
+      )}
+
+      {showSettings && (
+        <SettingsModal
+          prefs={prefs}
+          muted={muted}
+          musicOn={musicOn}
+          onUpdatePrefs={updatePrefs}
+          onToggleMute={toggleMute}
+          onToggleMusic={toggleMusic}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
 
       {showRules && (
         <div

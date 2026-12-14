@@ -8,11 +8,14 @@ import express from 'express';
 import { Server } from 'socket.io';
 import {
   ALLOWED_EMOJIS,
+  CaptureEventPayload,
   ChatMessage,
   Color,
   EmojiReaction,
+  GameWonEventPayload,
   PowerUpType,
   RoomConfig,
+  mapProgressToCaptureTier,
 } from '@ludo/shared';
 import { SocketRateLimiter } from './rateLimiter.js';
 import { RoomManager, sanitizeRoomCode } from './roomManager.js';
@@ -195,6 +198,19 @@ export function createLudoServer() {
       }
     });
 
+    socket.on('lobby:uploadMeme', (payload: { title?: string; dataUrl?: string }, cb?: (res: unknown) => void) => {
+      if (!checkActionLimit(cb)) return;
+      try {
+        const ctx = roomManager.getPlayerContextBySocket(socket.id);
+        if (!ctx) throw new Error('Not in a room');
+        roomManager.uploadLobbyMeme(ctx.roomCode, ctx.player.id, payload?.title, payload?.dataUrl);
+        io.to(ctx.roomCode).emit('room:state', ctx.room.state);
+        cb?.({ ok: true });
+      } catch (err) {
+        cb?.({ ok: false, error: err instanceof Error ? err.message : 'Upload failed' });
+      }
+    });
+
     socket.on('game:start', (_payload: unknown, cb?: (res: unknown) => void) => {
       if (!checkActionLimit(cb)) return;
       try {
@@ -237,6 +253,67 @@ export function createLudoServer() {
         }
         const moveResult = roomManager.moveToken(ctx.roomCode, ctx.player.id, tokenId);
         io.to(ctx.roomCode).emit('game:moved', moveResult);
+
+        // Emit presentational CAPTURE events per captured pin
+        for (const cap of moveResult.captured) {
+          const victim = ctx.room.state.players.find(
+            (p) => !p.isSpectator && !p.removed && p.color === cap.color,
+          );
+          if (victim && ctx.player.color) {
+            const tierCfg = mapProgressToCaptureTier(cap.progressLost);
+            const captureEvent: CaptureEventPayload = {
+              eventId: `${moveResult.moveId}-${cap.color}-${cap.tokenId}`,
+              attacker: {
+                playerId: ctx.player.id,
+                color: ctx.player.color,
+                nickname: ctx.player.nickname,
+              },
+              victim: {
+                playerId: victim.id,
+                color: cap.color,
+                nickname: victim.nickname,
+              },
+              pinId: cap.tokenId,
+              progressLost: cap.progressLost,
+              fromTrackIndex: cap.fromTrackIndex,
+              tier: tierCfg.tier,
+            };
+            io.to(ctx.roomCode).emit('CAPTURE', captureEvent);
+          }
+        }
+
+        // Emit presentational GAME_WON event on win (or first pin home if configured)
+        const shouldEmitFirstHome =
+          ctx.room.state.config.memeOnFirstHome &&
+          moveResult.reachedHome &&
+          ctx.player.stats.tokensHome === 1 &&
+          !moveResult.playerFinished;
+
+        if ((moveResult.playerFinished || shouldEmitFirstHome) && ctx.player.color) {
+          const others = ctx.room.state.players
+            .filter((p) => !p.isSpectator && !p.removed && p.id !== ctx.player.id)
+            .sort((a, b) => a.stats.tokensHome - b.stats.tokensHome);
+          const trailing = others[0] ?? null;
+
+          const wonEvent: GameWonEventPayload = {
+            eventId: `${moveResult.moveId}-won`,
+            playerId: ctx.player.id,
+            color: ctx.player.color,
+            nickname: ctx.player.nickname,
+            finishRank: moveResult.finishRank ?? 1,
+            seed: crypto.randomInt(1, 2_147_483_647),
+            trigger: moveResult.playerFinished ? 'win' : 'first_home',
+            lastPlacePlayer: trailing
+              ? {
+                  playerId: trailing.id,
+                  color: trailing.color,
+                  nickname: trailing.nickname,
+                }
+              : null,
+          };
+          io.to(ctx.roomCode).emit('GAME_WON', wonEvent);
+        }
+
         io.to(ctx.roomCode).emit('room:state', ctx.room.state);
         cb?.({ ok: true, moveResult });
       } catch (err) {
