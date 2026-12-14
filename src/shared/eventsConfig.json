@@ -1,0 +1,60 @@
+{
+  "captureTiers": [
+    {
+      "tier": 1,
+      "minProgress": 0,
+      "maxProgress": 10,
+      "vibe": "Light tap",
+      "caption": "Bonk!",
+      "durationMs": 1200,
+      "sound": "capture_tier1",
+      "component": "Tier1LightTap"
+    },
+    {
+      "tier": 2,
+      "minProgress": 11,
+      "maxProgress": 25,
+      "vibe": "Medium hit",
+      "caption": "Ouch!",
+      "durationMs": 1600,
+      "sound": "capture_tier2",
+      "component": "Tier2MediumHit"
+    },
+    {
+      "tier": 3,
+      "minProgress": 26,
+      "maxProgress": 40,
+      "vibe": "Heavy",
+      "caption": "DEVASTATING!",
+      "durationMs": 2000,
+      "sound": "capture_tier3",
+      "component": "Tier3HeavyStrike"
+    },
+    {
+      "tier": 4,
+      "minProgress": 41,
+      "maxProgress": 50,
+      "vibe": "Brutal",
+      "caption": "OBLITERATED!",
+      "durationMs": 2300,
+      "sound": "capture_tier4",
+      "component": "Tier4BrutalBlast"
+    },
+    {
+      "tier": 5,
+      "minProgress": 51,
+      "maxProgress": 56,
+      "vibe": "Maximum tragedy",
+      "caption": "SO CLOSE!",
+      "durationMs": 3200,
+      "sound": "capture_tier5",
+      "component": "Tier5MaxTragedy"
+    }
+  ],
+  "memes": {
+    "durationMs": 4200,
+    "safeRating": "g",
+    "victoryCategories": ["victory", "celebration", "winner", "mic drop"],
+    "loserCategories": ["crying cartoon", "sad trombone", "oops", "defeat"]
+  }
+}

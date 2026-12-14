@@ -328,6 +328,38 @@ export class RoomManager {
     room.lastActivityAt = Date.now();
   }
 
+  uploadLobbyMeme(roomCode: string, playerId: string, titleRaw: unknown, dataUrlRaw: unknown): void {
+    const room = this.requireRoom(roomCode);
+    if (room.state.phase !== 'lobby') {
+      throw new Error('Custom memes can only be uploaded in the lobby');
+    }
+    const player = this.requirePlayer(room, playerId);
+    if (typeof dataUrlRaw !== 'string' || !/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(dataUrlRaw)) {
+      throw new Error('Only PNG, JPEG, GIF, or WebP images are supported');
+    }
+    if (dataUrlRaw.length > 280_000) {
+      throw new Error('Meme image must be under 200 KB');
+    }
+    const title =
+      typeof titleRaw === 'string'
+        ? titleRaw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 32) || 'Custom Meme'
+        : 'Custom Meme';
+
+    // Replace existing meme uploaded by this player (max 1 per player)
+    room.state.uploadedMemes = room.state.uploadedMemes.filter((m) => m.uploaderId !== playerId);
+    if (room.state.uploadedMemes.length >= 8) {
+      throw new Error('Room custom meme limit reached (8)');
+    }
+    room.state.uploadedMemes.push({
+      id: crypto.randomUUID(),
+      uploaderId: player.id,
+      uploaderName: player.nickname,
+      title,
+      dataUrl: dataUrlRaw,
+    });
+    room.lastActivityAt = Date.now();
+  }
+
   removePlayer(roomCode: string, requesterId: string, targetPlayerId: string): void {
     const room = this.requireRoom(roomCode);
     const requester = this.requirePlayer(room, requesterId);
@@ -523,6 +555,15 @@ export class RoomManager {
     }
     if (typeof patch.powerUpsEnabled === 'boolean') {
       out.powerUpsEnabled = patch.powerUpsEnabled;
+    }
+    if (typeof patch.memesEnabled === 'boolean') {
+      out.memesEnabled = patch.memesEnabled;
+    }
+    if (typeof patch.memeOnFirstHome === 'boolean') {
+      out.memeOnFirstHome = patch.memeOnFirstHome;
+    }
+    if (typeof patch.memeShowLoserReaction === 'boolean') {
+      out.memeShowLoserReaction = patch.memeShowLoserReaction;
     }
     return out;
   }
