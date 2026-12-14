@@ -39,8 +39,9 @@ export class LocalLibraryMemeProvider implements MemeProvider {
       }));
     }
 
+    const effectiveCategory = category === 'capture' ? 'loser' : category;
     return this.cache.filter((m) => {
-      if (m.category !== category) return false;
+      if (m.category !== effectiveCategory && m.category !== category) return false;
       if (rating === 'g' && m.rating !== 'g') return false;
       return true;
     });

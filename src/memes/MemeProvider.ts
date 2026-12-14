@@ -1,6 +1,6 @@
-export type MemeCategory = 'victory' | 'loser';
+export type MemeCategory = 'victory' | 'loser' | 'capture';
 export type MemeRating = 'g' | 'pg';
-export type MemeSource = 'auto' | 'local' | 'giphy' | 'tenor';
+export type MemeSource = 'auto' | 'klipy' | 'local' | 'giphy' | 'tenor';
 
 export interface MemeItem {
   id: string;

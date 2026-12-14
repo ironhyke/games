@@ -30,6 +30,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleMusic,
   onClose,
 }) => {
+  const klipyReady = isApiConfigured('klipy');
   const giphyReady = isApiConfigured('giphy');
   const tenorReady = isApiConfigured('tenor');
 
@@ -132,6 +133,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onChange={(e) => onUpdatePrefs({ memeSource: e.target.value as MemeSource })}
           >
             <option value="auto">Auto (API + Local)</option>
+            <option value="klipy">KLIPY {klipyReady ? '(Active)' : '(No Key -> Local)'}</option>
             <option value="local">Local Library</option>
             <option value="giphy">GIPHY {giphyReady ? '' : '(No Key -> Local)'}</option>
             <option value="tenor">Tenor {tenorReady ? '' : '(No Key -> Local)'}</option>
