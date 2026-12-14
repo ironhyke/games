@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { io as ioClient, Socket } from 'socket.io-client';
 import type { ChatMessage, EmojiReaction, GameState } from '../src/shared/index.js';
 import { createLudoServer } from '../src/index.js';
+import { rollFairDie } from '../src/roomManager.js';
 
 function emitAck<T = Record<string, unknown>>(socket: Socket, event: string, payload?: unknown): Promise<T> {
   return new Promise((resolve) => {
@@ -163,5 +164,27 @@ describe('Multiplayer Socket.IO Server', () => {
     const apiJson = (await apiRes.json()) as { ok: boolean; roomCode: string; playerCount: number };
     expect(apiJson.ok).toBe(true);
     expect(apiJson.playerCount).toBe(2);
+  });
+
+  it('produces uniform 1-6 rolls with rollFairDie', () => {
+    const counts = new Map<number, number>([
+      [1, 0],
+      [2, 0],
+      [3, 0],
+      [4, 0],
+      [5, 0],
+      [6, 0],
+    ]);
+    for (let i = 0; i < 6000; i++) {
+      const r = rollFairDie();
+      expect(r).toBeGreaterThanOrEqual(1);
+      expect(r).toBeLessThanOrEqual(6);
+      counts.set(r, (counts.get(r) ?? 0) + 1);
+    }
+    for (let face = 1; face <= 6; face++) {
+      const c = counts.get(face)!;
+      expect(c).toBeGreaterThan(850);
+      expect(c).toBeLessThan(1150);
+    }
   });
 });
