@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   COLORS,
   Color,
@@ -43,6 +43,26 @@ function StarIcon({ cx, cy, color }: { cx: number; cy: number; color: string }) 
   return <polygon points={pts.join(' ')} fill={color} opacity={0.92} />;
 }
 
+/**
+ * Clockwise SVG rotation (in degrees around 7.5, 7.5) so the player's own color
+ * always sits in the bottom-left corner closest to the player.
+ */
+function getRotationForColor(color: Color | null): number {
+  if (color === 'red') return 270;
+  if (color === 'green') return 180;
+  if (color === 'yellow') return 90;
+  if (color === 'blue') return 0;
+  return 270; // Default spectator view: Red bottom-left
+}
+
+function rotateBoardPoint(x: number, y: number, deg: number): { x: number; y: number } {
+  const norm = ((deg % 360) + 360) % 360;
+  if (norm === 90) return { x: 15 - y, y: x };
+  if (norm === 180) return { x: 15 - x, y: 15 - y };
+  if (norm === 270) return { x: y, y: 15 - x };
+  return { x, y };
+}
+
 export const LudoBoard: React.FC<LudoBoardProps> = ({
   state,
   myPlayerId,
@@ -85,6 +105,25 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     }, 820);
   };
 
+  const myPlayer = state.players.find((p) => p.id === myPlayerId && !p.removed) ?? null;
+  const rotationDeg = getRotationForColor(myPlayer?.color ?? null);
+
+  const pushBonkAt = useCallback(
+    (moveId: string, color: Color, tokenId: number, progress: number) => {
+      const dest = getTokenCoord(color, tokenId, progress);
+      const rotated = rotateBoardPoint(dest.col + 0.5, dest.row + 0.5, rotationDeg);
+      const effId = `${moveId}-bonk`;
+      setBonkEffects((prev) => [
+        ...prev,
+        { id: effId, xPct: (rotated.x / 15) * 100, yPct: (rotated.y / 15) * 100 },
+      ]);
+      window.setTimeout(() => {
+        setBonkEffects((prev) => prev.filter((e) => e.id !== effId));
+      }, 1250);
+    },
+    [rotationDeg],
+  );
+
   useEffect(() => {
     const move = state.lastMove;
     if (!move || move.moveId === lastProcessedMoveId.current) return;
@@ -93,16 +132,8 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     const steps = move.pathProgresses;
     if (!steps || steps.length <= 1) {
       if (move.captured.length > 0) {
-        const dest = getTokenCoord(move.color, move.tokenId, move.toProgress);
-        const effId = `${move.moveId}-bonk`;
-        setBonkEffects((prev) => [
-          ...prev,
-          { id: effId, xPct: ((dest.col + 0.5) / 15) * 100, yPct: ((dest.row + 0.5) / 15) * 100 },
-        ]);
+        pushBonkAt(move.moveId, move.color, move.tokenId, move.toProgress);
         triggerVictimReturn(move.captured);
-        setTimeout(() => {
-          setBonkEffects((prev) => prev.filter((e) => e.id !== effId));
-        }, 1250);
       }
       onMoveAnimationDone?.(move.moveId);
       return;
@@ -128,20 +159,8 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
           if (cancelled) return;
           setAnimatingToken(null);
           if (move.captured.length > 0) {
-            const dest = getTokenCoord(move.color, move.tokenId, move.toProgress);
-            const effId = `${move.moveId}-bonk`;
-            setBonkEffects((prev) => [
-              ...prev,
-              {
-                id: effId,
-                xPct: ((dest.col + 0.5) / 15) * 100,
-                yPct: ((dest.row + 0.5) / 15) * 100,
-              },
-            ]);
+            pushBonkAt(move.moveId, move.color, move.tokenId, move.toProgress);
             triggerVictimReturn(move.captured);
-            window.setTimeout(() => {
-              setBonkEffects((prev) => prev.filter((e) => e.id !== effId));
-            }, 1250);
           }
           onMoveAnimationDone?.(move.moveId);
         }, 145);
@@ -152,7 +171,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [state.lastMove, onHopStep, onMoveAnimationDone]);
+  }, [state.lastMove, onHopStep, onMoveAnimationDone, pushBonkAt]);
 
   const currentColor = state.turnOrder[state.currentTurnIndex] ?? null;
   const currentPlayer = state.players.find((p) => p.color === currentColor && !p.removed) ?? null;
@@ -322,296 +341,393 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     <div className={`board-frame theme-${boardTheme}`}>
       <svg viewBox="0 0 15 15" className="ludo-svg" role="img" aria-label="Ludo game board">
         <defs>
-          <filter id="tokenShadow" x="-30%" y="-30%" width="160%" height="160%">
-            <feDropShadow dx="0" dy="0.06" stdDeviation="0.05" floodColor="#000" floodOpacity="0.35" />
+          <filter id="tokenShadow" x="-40%" y="-40%" width="180%" height="180%">
+            <feDropShadow dx="0" dy="0.06" stdDeviation="0.04" floodColor="#000" floodOpacity="0.38" />
           </filter>
+          <linearGradient id="pinShellGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="55%" stopColor="#e2e8f0" />
+            <stop offset="100%" stopColor="#94a3b8" />
+          </linearGradient>
+          {COLORS.map((c) => (
+            <radialGradient key={c} id={`pinGem-${c}`} cx="35%" cy="30%" r="70%">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.55" />
+              <stop offset="32%" stopColor={COLOR_PALETTE[c].fill} />
+              <stop offset="100%" stopColor={COLOR_PALETTE[c].dark} />
+            </radialGradient>
+          ))}
         </defs>
 
         {/* Base background */}
         <rect x={0} y={0} width={15} height={15} fill={themeStyle.cellBg} />
 
-        {/* 52 Outer Track Cells */}
-        {MAIN_TRACK_COORDS.map((coord, idx) => {
-          const startColor = startColorByIndex.get(idx);
-          const isStar = STAR_TRACK_INDICES.includes(idx);
-          const fill = startColor ? COLOR_PALETTE[startColor].fill : themeStyle.cellBg;
-          return (
-            <g key={`track-${idx}`}>
+        {/* Rotated Board Group: prioritizes current player's color in bottom-left */}
+        <g transform={`rotate(${rotationDeg}, 7.5, 7.5)`}>
+          {/* 52 Outer Track Cells */}
+          {MAIN_TRACK_COORDS.map((coord, idx) => {
+            const startColor = startColorByIndex.get(idx);
+            const isStar = STAR_TRACK_INDICES.includes(idx);
+            const fill = startColor ? COLOR_PALETTE[startColor].fill : themeStyle.cellBg;
+            // Home-column entry turn squares: 50=red, 11=green, 24=yellow, 37=blue
+            const entryArrow =
+              idx === 50
+                ? { color: COLOR_PALETTE.red.fill, rot: 0 }
+                : idx === 11
+                  ? { color: COLOR_PALETTE.green.fill, rot: 90 }
+                  : idx === 24
+                    ? { color: COLOR_PALETTE.yellow.fill, rot: 180 }
+                    : idx === 37
+                      ? { color: COLOR_PALETTE.blue.fill, rot: 270 }
+                      : null;
+
+            return (
+              <g key={`track-${idx}`}>
+                <rect
+                  x={coord.col}
+                  y={coord.row}
+                  width={1}
+                  height={1}
+                  fill={fill}
+                  stroke={themeStyle.cellStroke}
+                  strokeWidth={0.04}
+                />
+                {startColor && (
+                  <StarIcon cx={coord.col + 0.5} cy={coord.row + 0.5} color="#ffffff" />
+                )}
+                {isStar && (
+                  <StarIcon
+                    cx={coord.col + 0.5}
+                    cy={coord.row + 0.5}
+                    color={boardTheme === 'neon' ? '#fbbf24' : themeStyle.starFill}
+                  />
+                )}
+                {entryArrow && (
+                  <g transform={`translate(${coord.col + 0.5}, ${coord.row + 0.5}) rotate(${entryArrow.rot})`}>
+                    <path
+                      d="M -0.22 0 L 0.16 0 M 0.04 -0.14 L 0.2 0 L 0.04 0.14"
+                      fill="none"
+                      stroke={entryArrow.color}
+                      strokeWidth={0.075}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Colored Home Columns */}
+          {COLORS.map((color) =>
+            HOME_COLUMN_COORDS[color].map((coord, step) => (
               <rect
+                key={`hc-${color}-${step}`}
                 x={coord.col}
                 y={coord.row}
                 width={1}
                 height={1}
-                fill={fill}
-                stroke={themeStyle.cellStroke}
-                strokeWidth={0.04}
-              />
-              {startColor && (
-                <StarIcon cx={coord.col + 0.5} cy={coord.row + 0.5} color="#ffffff" />
-              )}
-              {isStar && (
-                <StarIcon
-                  cx={coord.col + 0.5}
-                  cy={coord.row + 0.5}
-                  color={boardTheme === 'neon' ? '#fbbf24' : themeStyle.starFill}
-                />
-              )}
-            </g>
-          );
-        })}
-
-        {/* Colored Home Columns */}
-        {COLORS.map((color) =>
-          HOME_COLUMN_COORDS[color].map((coord, step) => (
-            <rect
-              key={`hc-${color}-${step}`}
-              x={coord.col}
-              y={coord.row}
-              width={1}
-              height={1}
-              fill={COLOR_PALETTE[color].fill}
-              stroke={themeStyle.cellStroke}
-              strokeWidth={0.04}
-              opacity={boardTheme === 'neon' ? 0.88 : 0.92}
-            />
-          )),
-        )}
-
-        {/* 4 Corner Yards */}
-        {(
-          [
-            { color: 'red' as Color, x: 0, y: 0 },
-            { color: 'green' as Color, x: 9, y: 0 },
-            { color: 'yellow' as Color, x: 9, y: 9 },
-            { color: 'blue' as Color, x: 0, y: 9 },
-          ] as const
-        ).map(({ color, x, y }) => {
-          const isActiveTurn = state.phase === 'playing' && currentColor === color;
-          return (
-            <g key={`yard-${color}`}>
-              <rect
-                x={x}
-                y={y}
-                width={6}
-                height={6}
                 fill={COLOR_PALETTE[color].fill}
                 stroke={themeStyle.cellStroke}
-                strokeWidth={0.05}
+                strokeWidth={0.04}
+                opacity={boardTheme === 'neon' ? 0.88 : 0.92}
               />
-              {isActiveTurn && (
-                <rect
-                  x={x + 0.14}
-                  y={y + 0.14}
-                  width={5.72}
-                  height={5.72}
-                  fill="none"
-                  stroke="#ffffff"
-                  strokeWidth={0.14}
-                  rx={0.45}
-                  opacity={0.9}
-                />
-              )}
-              <rect
-                x={x + 1}
-                y={y + 1}
-                width={4}
-                height={4}
-                rx={0.55}
-                fill={themeStyle.yardInner}
-                stroke={COLOR_PALETTE[color].dark}
-                strokeWidth={0.06}
-              />
-              {/* 4 Yard Token Pads */}
-              {[
-                { cx: x + 2.35, cy: y + 2.35 },
-                { cx: x + 3.65, cy: y + 2.35 },
-                { cx: x + 2.35, cy: y + 3.65 },
-                { cx: x + 3.65, cy: y + 3.65 },
-              ].map((pad, idx) => (
-                <circle
-                  key={idx}
-                  cx={pad.cx}
-                  cy={pad.cy}
-                  r={0.44}
-                  fill={COLOR_PALETTE[color].light}
-                  stroke={COLOR_PALETTE[color].fill}
-                  strokeWidth={0.07}
-                />
-              ))}
-            </g>
-          );
-        })}
+            )),
+          )}
 
-        {/* Center 3x3 Home Goal Triangles */}
-        <g>
-          <polygon points="6,6 7.5,7.5 6,9" fill={COLOR_PALETTE.red.fill} stroke={themeStyle.cellStroke} strokeWidth={0.04} />
-          <polygon points="6,6 9,6 7.5,7.5" fill={COLOR_PALETTE.green.fill} stroke={themeStyle.cellStroke} strokeWidth={0.04} />
-          <polygon points="9,6 9,9 7.5,7.5" fill={COLOR_PALETTE.yellow.fill} stroke={themeStyle.cellStroke} strokeWidth={0.04} />
-          <polygon points="6,9 9,9 7.5,7.5" fill={COLOR_PALETTE.blue.fill} stroke={themeStyle.cellStroke} strokeWidth={0.04} />
-          <circle cx={7.5} cy={7.5} r={0.34} fill="#ffffff" stroke="#cbd5e1" strokeWidth={0.06} />
-          <text
-            x={7.5}
-            y={7.61}
-            textAnchor="middle"
-            fontSize={0.34}
-            fontWeight="bold"
-            fill="#1e293b"
-          >
-            ★
-          </text>
-        </g>
-
-        {/* Mystery Power-up Orbs */}
-        {state.config.powerUpsEnabled &&
-          state.orbs
-            .filter((o) => o.active)
-            .map((orb) => {
-              const coord = MAIN_TRACK_COORDS[orb.trackIndex];
-              return (
-                <g key={`orb-${orb.trackIndex}`}>
-                  <circle
-                    cx={coord.col + 0.5}
-                    cy={coord.row + 0.5}
-                    r={0.34}
-                    fill="#8b5cf6"
-                    opacity={0.92}
-                    stroke="#ede9fe"
-                    strokeWidth={0.06}
-                  />
-                  <text
-                    x={coord.col + 0.5}
-                    y={coord.row + 0.63}
-                    textAnchor="middle"
-                    fontSize={0.42}
-                    fontWeight="bold"
-                    fill="#ffffff"
-                  >
-                    ?
-                  </text>
-                </g>
-              );
-            })}
-
-        {/* Legal Move Destination Preview Markers */}
-        {isMyTurnToMove &&
-          currentColor &&
-          state.legalMoves.map((move) => {
-            const dest = getTokenCoord(currentColor, move.tokenId, move.toProgress);
+          {/* 4 Corner Yards */}
+          {(
+            [
+              { color: 'red' as Color, x: 0, y: 0 },
+              { color: 'green' as Color, x: 9, y: 0 },
+              { color: 'yellow' as Color, x: 9, y: 9 },
+              { color: 'blue' as Color, x: 0, y: 9 },
+            ] as const
+          ).map(({ color, x, y }) => {
+            const isActiveTurn = state.phase === 'playing' && currentColor === color;
+            const owner = state.players.find((p) => p.color === color && !p.removed);
             return (
-              <circle
-                key={`dest-${move.tokenId}`}
-                cx={dest.col + 0.5}
-                cy={dest.row + 0.5}
-                r={0.28}
-                fill="none"
-                stroke={COLOR_PALETTE[currentColor].fill}
-                strokeWidth={0.08}
-                strokeDasharray="0.14 0.1"
-                opacity={0.85}
-                style={{ pointerEvents: 'none' }}
-              />
+              <g key={`yard-${color}`}>
+                <rect
+                  x={x}
+                  y={y}
+                  width={6}
+                  height={6}
+                  fill={COLOR_PALETTE[color].fill}
+                  stroke={themeStyle.cellStroke}
+                  strokeWidth={0.05}
+                />
+                {isActiveTurn && (
+                  <rect
+                    x={x + 0.14}
+                    y={y + 0.14}
+                    width={5.72}
+                    height={5.72}
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeWidth={0.14}
+                    rx={0.45}
+                    opacity={0.95}
+                  />
+                )}
+                <rect
+                  x={x + 1}
+                  y={y + 1}
+                  width={4}
+                  height={4}
+                  rx={0.55}
+                  fill={themeStyle.yardInner}
+                  stroke={COLOR_PALETTE[color].dark}
+                  strokeWidth={0.06}
+                />
+                {/* 4 Yard Token Pads */}
+                {[
+                  { cx: x + 2.35, cy: y + 2.35 },
+                  { cx: x + 3.65, cy: y + 2.35 },
+                  { cx: x + 2.35, cy: y + 3.65 },
+                  { cx: x + 3.65, cy: y + 3.65 },
+                ].map((pad, idx) => (
+                  <circle
+                    key={idx}
+                    cx={pad.cx}
+                    cy={pad.cy}
+                    r={0.44}
+                    fill={COLOR_PALETTE[color].fill}
+                    stroke={COLOR_PALETTE[color].dark}
+                    strokeWidth={0.05}
+                    opacity={0.85}
+                  />
+                ))}
+                {/* Rank Crown if player already finished */}
+                {owner?.finishRank && (
+                  <g transform={`translate(${x + 3}, ${y + 3}) rotate(${-rotationDeg})`}>
+                    <text x={0} y={-0.1} textAnchor="middle" fontSize={1.7}>
+                      👑
+                    </text>
+                    <text
+                      x={0}
+                      y={0.65}
+                      textAnchor="middle"
+                      fontSize={0.95}
+                      fontWeight="900"
+                      fill="#0f172a"
+                      stroke="#ffffff"
+                      strokeWidth={0.06}
+                    >
+                      #{owner.finishRank}
+                    </text>
+                  </g>
+                )}
+              </g>
             );
           })}
 
-        {/* All Tokens */}
-        {renderedTokens.map((token) => {
-          const palette = COLOR_PALETTE[token.color];
-          return (
-            <g
-              key={`tok-${token.color}-${token.tokenId}`}
-              className={`token-group ${token.isLegal ? 'clickable' : ''}`}
-              transform={`translate(${token.cx}, ${token.cy}) scale(${token.scale})`}
-              onClick={() => {
-                if (token.isLegal) {
-                  onMoveToken(token.tokenId);
-                }
-              }}
-              filter="url(#tokenShadow)"
-            >
-              {/* Generous mobile touch target for legal moves */}
-              {token.isLegal && (
-                <circle cx={0} cy={0} r={0.58} fill="transparent" />
-              )}
+          {/* Center 3x3 Home Goal Triangles */}
+          <g>
+            <polygon points="6,6 7.5,7.5 6,9" fill={COLOR_PALETTE.red.fill} stroke={themeStyle.cellStroke} strokeWidth={0.04} />
+            <polygon points="6,6 9,6 7.5,7.5" fill={COLOR_PALETTE.green.fill} stroke={themeStyle.cellStroke} strokeWidth={0.04} />
+            <polygon points="9,6 9,9 7.5,7.5" fill={COLOR_PALETTE.yellow.fill} stroke={themeStyle.cellStroke} strokeWidth={0.04} />
+            <polygon points="6,9 9,9 7.5,7.5" fill={COLOR_PALETTE.blue.fill} stroke={themeStyle.cellStroke} strokeWidth={0.04} />
+            <circle cx={7.5} cy={7.5} r={0.34} fill="#ffffff" stroke="#cbd5e1" strokeWidth={0.06} />
+            <g transform={`translate(7.5, 7.5) rotate(${-rotationDeg})`}>
+              <text
+                x={0}
+                y={0.12}
+                textAnchor="middle"
+                fontSize={0.36}
+                fontWeight="bold"
+                fill="#1e293b"
+              >
+                ★
+              </text>
+            </g>
+          </g>
 
-              {/* Legal Move Pulse Ring */}
-              {token.isLegal && (
+          {/* Mystery Power-up Orbs */}
+          {state.config.powerUpsEnabled &&
+            state.orbs
+              .filter((o) => o.active)
+              .map((orb) => {
+                const coord = MAIN_TRACK_COORDS[orb.trackIndex];
+                return (
+                  <g
+                    key={`orb-${orb.trackIndex}`}
+                    transform={`translate(${coord.col + 0.5}, ${coord.row + 0.5}) rotate(${-rotationDeg})`}
+                  >
+                    <circle
+                      cx={0}
+                      cy={0}
+                      r={0.34}
+                      fill="#8b5cf6"
+                      opacity={0.92}
+                      stroke="#ede9fe"
+                      strokeWidth={0.06}
+                    />
+                    <text
+                      x={0}
+                      y={0.14}
+                      textAnchor="middle"
+                      fontSize={0.42}
+                      fontWeight="bold"
+                      fill="#ffffff"
+                    >
+                      ?
+                    </text>
+                  </g>
+                );
+              })}
+
+          {/* Legal Move Destination Preview Markers */}
+          {isMyTurnToMove &&
+            currentColor &&
+            state.legalMoves.map((move) => {
+              const dest = getTokenCoord(currentColor, move.tokenId, move.toProgress);
+              return (
                 <circle
-                  cx={0}
-                  cy={0}
-                  r={0.47}
+                  key={`dest-${move.tokenId}`}
+                  cx={dest.col + 0.5}
+                  cy={dest.row + 0.5}
+                  r={0.28}
                   fill="none"
-                  stroke="#ffffff"
-                  strokeWidth={0.1}
-                  className="legal-ring"
-                />
-              )}
-              {token.isLegal && (
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={0.44}
-                  fill="none"
-                  stroke={palette.fill}
+                  stroke={COLOR_PALETTE[currentColor].fill}
                   strokeWidth={0.08}
-                  className="legal-ring"
-                />
-              )}
-
-              {/* Shield Halo */}
-              {token.shielded && (
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={0.45}
-                  fill="rgba(56, 189, 248, 0.25)"
-                  stroke="#38bdf8"
-                  strokeWidth={0.08}
-                />
-              )}
-
-              {/* Pawn Outer & Inner Body */}
-              <g className={token.isAnimating ? 'token-hopping' : undefined}>
-                <circle
-                  cx={0}
-                  cy={0}
-                  r={0.35}
-                  fill={palette.fill}
-                  stroke="#ffffff"
-                  strokeWidth={0.08}
-                />
-                <circle cx={0} cy={0} r={0.21} fill={palette.dark} opacity={0.42} />
-                <text
-                  x={0}
-                  y={0.09}
-                  textAnchor="middle"
-                  fontSize={0.25}
-                  fontWeight="800"
-                  fill="#ffffff"
+                  strokeDasharray="0.14 0.1"
+                  opacity={0.85}
                   style={{ pointerEvents: 'none' }}
-                >
-                  {token.tokenId + 1}
-                </text>
-              </g>
+                />
+              );
+            })}
 
-              {/* Block badge if 2+ tokens form a block */}
-              {token.blockCount >= 2 && (
-                <g transform="translate(0.24, -0.24)">
-                  <circle cx={0} cy={0} r={0.16} fill="#0f172a" stroke="#ffffff" strokeWidth={0.04} />
+          {/* All Realistic 3D Teardrop Pins */}
+          {renderedTokens.map((token) => {
+            const palette = COLOR_PALETTE[token.color];
+            const isFinished = token.progress === 56;
+            const pinScale = isFinished ? token.scale * 0.68 : token.scale;
+            return (
+              <g
+                key={`tok-${token.color}-${token.tokenId}`}
+                className={`token-group ${token.isLegal ? 'clickable' : ''}`}
+                transform={`translate(${token.cx}, ${token.cy}) rotate(${-rotationDeg}) scale(${pinScale})`}
+                onClick={() => {
+                  if (token.isLegal) {
+                    onMoveToken(token.tokenId);
+                  }
+                }}
+              >
+                {/* Generous touch target covering ground ring + pin head */}
+                {token.isLegal && (
+                  <ellipse cx={0} cy={-0.14} rx={0.5} ry={0.65} fill="transparent" />
+                )}
+
+                {/* Ground anchor ring matching reference screenshot */}
+                <ellipse
+                  cx={0}
+                  cy={0.16}
+                  rx={0.27}
+                  ry={0.12}
+                  fill="rgba(15, 23, 42, 0.2)"
+                  stroke={palette.dark}
+                  strokeWidth={0.065}
+                />
+
+                {/* Legal Move Pulse Ring */}
+                {token.isLegal && (
+                  <circle
+                    cx={0}
+                    cy={-0.34}
+                    r={0.45}
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeWidth={0.09}
+                    className="legal-ring"
+                  />
+                )}
+                {token.isLegal && (
+                  <circle
+                    cx={0}
+                    cy={-0.34}
+                    r={0.42}
+                    fill="none"
+                    stroke={palette.fill}
+                    strokeWidth={0.08}
+                    className="legal-ring"
+                  />
+                )}
+
+                {/* Shield Halo */}
+                {token.shielded && (
+                  <circle
+                    cx={0}
+                    cy={-0.25}
+                    r={0.5}
+                    fill="rgba(56, 189, 248, 0.22)"
+                    stroke="#38bdf8"
+                    strokeWidth={0.07}
+                  />
+                )}
+
+                {/* 3D Metallic Teardrop Pin Body */}
+                <g className={token.isAnimating ? 'token-hopping' : undefined} filter="url(#tokenShadow)">
+                  <path
+                    d="M 0 0.16 C -0.22 -0.04, -0.34 -0.18, -0.34 -0.36 A 0.34 0.34 0 1 1 0.34 -0.36 C 0.34 -0.18, 0.22 -0.04, 0 0.16 Z"
+                    fill="url(#pinShellGrad)"
+                    stroke="#1e293b"
+                    strokeWidth={0.045}
+                    strokeLinejoin="round"
+                  />
+                  {/* Glossy colored dome inside pin head */}
+                  <circle
+                    cx={0}
+                    cy={-0.36}
+                    r={0.22}
+                    fill={`url(#pinGem-${token.color})`}
+                    stroke={palette.dark}
+                    strokeWidth={0.03}
+                  />
+                  <ellipse
+                    cx={-0.07}
+                    cy={-0.44}
+                    rx={0.075}
+                    ry={0.045}
+                    fill="#ffffff"
+                    opacity={0.7}
+                    transform="rotate(-25, -0.07, -0.44)"
+                  />
                   <text
                     x={0}
-                    y={0.06}
+                    y={-0.29}
                     textAnchor="middle"
-                    fontSize={0.18}
-                    fontWeight="bold"
+                    fontSize={0.22}
+                    fontWeight="800"
                     fill="#ffffff"
+                    stroke="rgba(15,23,42,0.45)"
+                    strokeWidth={0.02}
+                    paintOrder="stroke"
+                    style={{ pointerEvents: 'none' }}
                   >
-                    {token.blockCount}
+                    {token.tokenId + 1}
                   </text>
                 </g>
-              )}
-            </g>
-          );
-        })}
+
+                {/* Block badge if 2+ tokens form a block */}
+                {token.blockCount >= 2 && (
+                  <g transform="translate(0.28, -0.58)">
+                    <circle cx={0} cy={0} r={0.16} fill="#0f172a" stroke="#ffffff" strokeWidth={0.04} />
+                    <text
+                      x={0}
+                      y={0.06}
+                      textAnchor="middle"
+                      fontSize={0.18}
+                      fontWeight="bold"
+                      fill="#ffffff"
+                    >
+                      {token.blockCount}
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          })}
+        </g>
       </svg>
 
       {/* Capture Bonk Floating Popups */}
