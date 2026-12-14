@@ -295,8 +295,38 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </button>
       </div>
 
-      {/* Center Column: Turn Banner + Board + Dice & Power-up Controls */}
+      {/* Center Column: Compact Mobile Strip + Turn Banner + Scaled Board + Controls */}
       <div className="board-stage game-col-board">
+        {/* Compact Players Strip (always visible with full board on mobile/tablet) */}
+        <div className="mobile-players-strip">
+          {activePlayers.map((p) => {
+            const isTurn = state.phase === 'playing' && p.color === currentColor;
+            const homeCount = p.tokens.filter((t) => t.progress === 56).length;
+            const accent = p.color ? COLOR_HEX[p.color] : 'var(--border-color)';
+            return (
+              <div
+                key={`strip-${p.id}`}
+                className={`mini-player-pill ${isTurn ? 'active' : ''}`}
+                style={{
+                  borderColor: isTurn ? accent : 'var(--border-color)',
+                  boxShadow: isTurn ? `0 0 14px ${accent}55` : undefined,
+                  opacity: p.connected ? 1 : 0.6,
+                }}
+              >
+                <span style={{ fontSize: '1.05rem' }}>{p.avatar}</span>
+                <span className="mini-player-name">{p.nickname}</span>
+                <span
+                  className="mini-player-dot"
+                  style={{ background: accent }}
+                />
+                <span style={{ fontSize: '0.7rem', fontWeight: 800 }}>
+                  {p.finishRank ? `#${p.finishRank}` : `${homeCount}/4`}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
         <div
           className="turn-banner"
           style={{
@@ -339,7 +369,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           </div>
         )}
 
-        <div style={{ position: 'relative', width: '100%', maxWidth: 620 }}>
+        <div className="board-container">
           <LudoBoard
             state={state}
             myPlayerId={myPlayerId}
@@ -506,6 +536,21 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               })}
             </div>
           )}
+          {/* Quick Reactions visible directly below board on mobile */}
+          <div className="mobile-quick-emojis">
+            {ALLOWED_EMOJIS.map((emoji) => (
+              <button
+                key={`mob-${emoji}`}
+                type="button"
+                className="emoji-btn"
+                style={{ padding: '4px 8px', fontSize: '1.05rem' }}
+                onClick={() => onSendEmoji(emoji)}
+                aria-label={`React with ${emoji}`}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
