@@ -83,6 +83,8 @@ describe('Core Ludo rules', () => {
     const rollOutcome = applyDiceRoll(state, 'p1', 4, 2000);
     expect(rollOutcome.autoSkipped).toBe(true);
     expect(rollOutcome.legalMoves).toHaveLength(0);
+    expect(state.lastRoll?.roll).toBe(4);
+    expect(state.lastRoll?.autoSkipped).toBe(true);
     expect(getCurrentPlayer(state)?.id).toBe('p2');
   });
 

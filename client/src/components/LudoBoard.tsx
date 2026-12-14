@@ -487,9 +487,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
             <g
               key={`tok-${token.color}-${token.tokenId}`}
               className={`token-group ${token.isLegal ? 'clickable' : ''}`}
-              style={{
-                transform: `translate(${token.cx}px, ${token.cy}px) scale(${token.scale})`,
-              }}
+              transform={`translate(${token.cx}, ${token.cy}) scale(${token.scale})`}
               onClick={() => {
                 if (token.isLegal) {
                   onMoveToken(token.tokenId);
@@ -497,6 +495,11 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
               }}
               filter="url(#tokenShadow)"
             >
+              {/* Generous mobile touch target for legal moves */}
+              {token.isLegal && (
+                <circle cx={0} cy={0} r={0.58} fill="transparent" />
+              )}
+
               {/* Legal Move Pulse Ring */}
               {token.isLegal && (
                 <circle
@@ -538,13 +541,23 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
                 <circle
                   cx={0}
                   cy={0}
-                  r={0.34}
+                  r={0.35}
                   fill={palette.fill}
                   stroke="#ffffff"
                   strokeWidth={0.08}
                 />
-                <circle cx={0} cy={-0.02} r={0.18} fill={palette.dark} opacity={0.35} />
-                <circle cx={-0.08} cy={-0.1} r={0.07} fill="#ffffff" opacity={0.65} />
+                <circle cx={0} cy={0} r={0.21} fill={palette.dark} opacity={0.42} />
+                <text
+                  x={0}
+                  y={0.09}
+                  textAnchor="middle"
+                  fontSize={0.25}
+                  fontWeight="800"
+                  fill="#ffffff"
+                  style={{ pointerEvents: 'none' }}
+                >
+                  {token.tokenId + 1}
+                </text>
               </g>
 
               {/* Block badge if 2+ tokens form a block */}

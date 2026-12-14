@@ -281,7 +281,7 @@ export default function App() {
             style={{ opacity: musicOn && !muted ? 1 : 0.7 }}
           >
             <Music size={15} />
-            <span>{musicOn && !muted ? 'Music On' : 'Music Off'}</span>
+            <span className="hide-xs">{musicOn && !muted ? 'Music On' : 'Music Off'}</span>
           </button>
 
           <button type="button" className="icon-btn" onClick={toggleMute} title="Mute/unmute audio">

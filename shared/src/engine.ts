@@ -68,6 +68,7 @@ export function createLobbyGameState(roomCode: string, config?: Partial<RoomConf
     currentTurnIndex: 0,
     turnPhase: 'waiting_for_roll',
     currentRoll: null,
+    lastRoll: null,
     consecutiveSixes: 0,
     activeDoubleStep: false,
     pendingShield: false,
@@ -243,6 +244,7 @@ export function startGame(state: GameState, now = Date.now()): void {
   state.currentTurnIndex = 0;
   state.turnPhase = 'waiting_for_roll';
   state.currentRoll = null;
+  state.lastRoll = null;
   state.consecutiveSixes = 0;
   state.activeDoubleStep = false;
   state.pendingShield = false;
@@ -391,6 +393,16 @@ export function applyDiceRoll(state: GameState, playerId: string, roll: number, 
     player.stats.consecutiveSixesForfeits += 1;
     state.activeDoubleStep = false;
     state.pendingShield = false;
+    state.lastRoll = {
+      id: makeId('roll'),
+      playerId: player.id,
+      nickname: player.nickname,
+      color: player.color,
+      roll,
+      autoSkipped: false,
+      forfeitedThreeSixes: true,
+      timestamp: now,
+    };
     appendLog(state, {
       type: 'forfeit',
       color: player.color ?? undefined,
@@ -417,6 +429,16 @@ export function applyDiceRoll(state: GameState, playerId: string, roll: number, 
         state.activeDoubleStep = false;
         state.legalMoves = normalMoves;
         state.turnPhase = 'waiting_for_move';
+        state.lastRoll = {
+          id: makeId('roll'),
+          playerId: player.id,
+          nickname: player.nickname,
+          color: player.color,
+          roll,
+          autoSkipped: false,
+          forfeitedThreeSixes: false,
+          timestamp: now,
+        };
         setTurnDeadline(state, now);
         return {
           roll,
@@ -428,6 +450,16 @@ export function applyDiceRoll(state: GameState, playerId: string, roll: number, 
     }
 
     player.stats.skippedTurns += 1;
+    state.lastRoll = {
+      id: makeId('roll'),
+      playerId: player.id,
+      nickname: player.nickname,
+      color: player.color,
+      roll,
+      autoSkipped: true,
+      forfeitedThreeSixes: false,
+      timestamp: now,
+    };
     appendLog(state, {
       type: 'skip',
       color: player.color ?? undefined,
@@ -444,6 +476,16 @@ export function applyDiceRoll(state: GameState, playerId: string, roll: number, 
   }
 
   state.turnPhase = 'waiting_for_move';
+  state.lastRoll = {
+    id: makeId('roll'),
+    playerId: player.id,
+    nickname: player.nickname,
+    color: player.color,
+    roll,
+    autoSkipped: false,
+    forfeitedThreeSixes: false,
+    timestamp: now,
+  };
   setTurnDeadline(state, now);
 
   return {
