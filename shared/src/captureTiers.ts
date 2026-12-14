@@ -19,6 +19,7 @@ export interface MemeEventsConfig {
   safeRating: 'g' | 'pg';
   victoryCategories: string[];
   loserCategories: string[];
+  captureCategories?: string[];
 }
 
 export interface EventsConfig {

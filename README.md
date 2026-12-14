@@ -105,8 +105,9 @@ Edit [client/public/config/events.config.json](client/public/config/events.confi
    }
    ```
 
-### 4. Enabling GIPHY or Tenor Official APIs (Optional)
-Set either environment variable on the frontend (e.g. in Vercel or `client/.env.production`):
+### 4. Enabling KLIPY, GIPHY, or Tenor Official APIs (Optional)
+Set any of these environment variables on the frontend (e.g. in Vercel or `client/.env.production`):
+- `VITE_KLIPY_API_KEY=<your-klipy-key>`
 - `VITE_GIPHY_API_KEY=<your-giphy-key>`
 - `VITE_TENOR_API_KEY=<your-tenor-key>`
 

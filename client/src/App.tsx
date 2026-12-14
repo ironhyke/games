@@ -111,7 +111,7 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  // Preload victory & loser memes during gameplay so overlays appear instantaneously
+  // Preload victory, capture, and loser memes during gameplay so overlays appear instantaneously
   useEffect(() => {
     if (!gameState || gameState.phase !== 'playing') return;
     if (!prefs.memesEnabled || !gameState.config.memesEnabled) return;
@@ -122,6 +122,7 @@ export default function App() {
       eventsConfig,
       gameState.uploadedMemes,
     ).catch(() => {});
+    loadMemesForCategory('capture', prefs.memeSource, prefs.memeRating, eventsConfig).catch(() => {});
     loadMemesForCategory('loser', prefs.memeSource, prefs.memeRating, eventsConfig).catch(() => {});
   }, [
     gameState?.phase,
@@ -441,6 +442,9 @@ export default function App() {
           event={activeCapture}
           eventsConfig={eventsConfig}
           reducedEffects={prefs.reducedEffects}
+          showMemes={prefs.memesEnabled && (gameState?.config.memesEnabled ?? true)}
+          memeSource={prefs.memeSource}
+          memeRating={prefs.memeRating}
           onComplete={() => setActiveCapture(null)}
         />
       )}
