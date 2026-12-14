@@ -1,0 +1,30 @@
+{
+  "name": "ludo-party-api",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Standalone authoritative Socket.IO backend for Ludo Party",
+  "main": "./dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.13.4",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "typescript": "^5.7.3"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1",
+    "tsx": "^4.19.3",
+    "vitest": "^3.0.5"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

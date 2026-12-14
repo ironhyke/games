@@ -1,0 +1,540 @@
+import crypto from 'node:crypto';
+import {
+  AVATAR_OPTIONS,
+  COLORS,
+  Color,
+  GameState,
+  PlayerState,
+  PowerUpType,
+  RoomConfig,
+  activatePowerUp,
+  appendLog,
+  applyDiceRoll,
+  applyTokenMove,
+  createEmptyStats,
+  createLobbyGameState,
+  createTokensForColor,
+  getCurrentPlayer,
+  handleTurnTimeout,
+  removePlayerFromMatch,
+  startGame,
+} from './shared/index.js';
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ALLOWED_TIMERS = new Set([0, 15, 30, 45, 60]);
+
+export interface RoomRecord {
+  state: GameState;
+  /** playerId -> secret sessionToken (never broadcast to other clients) */
+  sessionTokens: Map<string, string>;
+  /** socketId -> playerId */
+  socketToPlayer: Map<string, string>;
+  /** playerId -> socketId */
+  playerToSocket: Map<string, string>;
+  lastActivityAt: number;
+  turnTimerHandle: NodeJS.Timeout | null;
+}
+
+export function sanitizeNickname(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+  return cleaned.slice(0, 18);
+}
+
+export function sanitizeAvatar(raw: unknown): string {
+  if (typeof raw === 'string' && (AVATAR_OPTIONS as readonly string[]).includes(raw)) {
+    return raw;
+  }
+  return AVATAR_OPTIONS[crypto.randomInt(0, AVATAR_OPTIONS.length)];
+}
+
+export function sanitizeRoomCode(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+}
+
+export function rollFairDie(): number {
+  return crypto.randomInt(1, 7);
+}
+
+export function pickFairPowerUp(): PowerUpType {
+  return crypto.randomInt(0, 2) === 0 ? 'shield' : 'double_step';
+}
+
+export class RoomManager {
+  private rooms = new Map<string, RoomRecord>();
+
+  constructor(private readonly onRoomChanged: (roomCode: string, state: GameState) => void) {}
+
+  generateUniqueRoomCode(): string {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      let code = '';
+      for (let i = 0; i < 6; i++) {
+        code += ROOM_CODE_ALPHABET[crypto.randomInt(0, ROOM_CODE_ALPHABET.length)];
+      }
+      if (!this.rooms.has(code)) {
+        return code;
+      }
+    }
+    throw new Error('Failed to allocate unique room code');
+  }
+
+  getRoom(roomCode: string): RoomRecord | undefined {
+    return this.rooms.get(sanitizeRoomCode(roomCode));
+  }
+
+  getRoomCount(): number {
+    return this.rooms.size;
+  }
+
+  createRoom(
+    socketId: string,
+    nicknameRaw: unknown,
+    avatarRaw: unknown,
+    configPatch?: Partial<RoomConfig>,
+  ): { room: RoomRecord; player: PlayerState; sessionToken: string } {
+    const nickname = sanitizeNickname(nicknameRaw) || 'Host';
+    const avatar = sanitizeAvatar(avatarRaw);
+    const roomCode = this.generateUniqueRoomCode();
+    const state = createLobbyGameState(roomCode, this.validateConfigPatch(configPatch));
+
+    const room: RoomRecord = {
+      state,
+      sessionTokens: new Map(),
+      socketToPlayer: new Map(),
+      playerToSocket: new Map(),
+      lastActivityAt: Date.now(),
+      turnTimerHandle: null,
+    };
+
+    const playerId = crypto.randomUUID();
+    const sessionToken = crypto.randomUUID();
+    const player: PlayerState = {
+      id: playerId,
+      nickname,
+      avatar,
+      color: 'red',
+      isSpectator: false,
+      isHost: true,
+      isReady: true,
+      connected: true,
+      disconnectedAt: null,
+      removed: false,
+      tokens: createTokensForColor('red'),
+      powerUps: [],
+      stats: createEmptyStats(),
+      finishRank: null,
+    };
+
+    state.players.push(player);
+    room.sessionTokens.set(playerId, sessionToken);
+    room.socketToPlayer.set(socketId, playerId);
+    room.playerToSocket.set(playerId, socketId);
+    this.rooms.set(roomCode, room);
+
+    appendLog(state, {
+      type: 'system',
+      color: 'red',
+      playerName: nickname,
+      message: `${nickname} created room ${roomCode}.`,
+    });
+
+    return { room, player, sessionToken };
+  }
+
+  joinRoom(
+    roomCodeRaw: unknown,
+    socketId: string,
+    nicknameRaw: unknown,
+    avatarRaw: unknown,
+    options?: { sessionToken?: string; asSpectator?: boolean },
+  ): { room: RoomRecord; player: PlayerState; sessionToken: string; rejoined: boolean } {
+    const roomCode = sanitizeRoomCode(roomCodeRaw);
+    const room = this.rooms.get(roomCode);
+    if (!room) {
+      throw new Error('Room not found');
+    }
+
+    room.lastActivityAt = Date.now();
+
+    // Check session token rejoin first
+    if (options?.sessionToken) {
+      for (const [existingPlayerId, storedToken] of room.sessionTokens.entries()) {
+        if (storedToken === options.sessionToken) {
+          const existingPlayer = room.state.players.find((p) => p.id === existingPlayerId);
+          if (existingPlayer && !existingPlayer.removed) {
+            const oldSocket = room.playerToSocket.get(existingPlayerId);
+            if (oldSocket && oldSocket !== socketId) {
+              room.socketToPlayer.delete(oldSocket);
+            }
+            existingPlayer.connected = true;
+            existingPlayer.disconnectedAt = null;
+            room.socketToPlayer.set(socketId, existingPlayerId);
+            room.playerToSocket.set(existingPlayerId, socketId);
+
+            appendLog(room.state, {
+              type: 'system',
+              color: existingPlayer.color ?? undefined,
+              playerName: existingPlayer.nickname,
+              message: `${existingPlayer.nickname} reconnected.`,
+            });
+
+            this.scheduleTurnTimer(room);
+            return { room, player: existingPlayer, sessionToken: storedToken, rejoined: true };
+          }
+        }
+      }
+    }
+
+    const nickname = sanitizeNickname(nicknameRaw);
+    if (!nickname) {
+      throw new Error('Please enter a nickname (1–18 characters)');
+    }
+
+    const avatar = sanitizeAvatar(avatarRaw);
+    const activePlayers = room.state.players.filter((p) => !p.isSpectator && !p.removed);
+    const takenColors = new Set(activePlayers.map((p) => p.color).filter(Boolean));
+    const availableColor = COLORS.find((c) => !takenColors.has(c)) ?? null;
+
+    const wantsSpectator =
+      Boolean(options?.asSpectator) || room.state.phase !== 'lobby' || availableColor === null;
+
+    const playerId = crypto.randomUUID();
+    const sessionToken = crypto.randomUUID();
+    const assignedColor: Color | null = wantsSpectator ? null : availableColor;
+
+    const player: PlayerState = {
+      id: playerId,
+      nickname,
+      avatar,
+      color: assignedColor,
+      isSpectator: wantsSpectator,
+      isHost: room.state.players.filter((p) => !p.removed).length === 0,
+      isReady: !wantsSpectator && false,
+      connected: true,
+      disconnectedAt: null,
+      removed: false,
+      tokens: assignedColor ? createTokensForColor(assignedColor) : [],
+      powerUps: [],
+      stats: createEmptyStats(),
+      finishRank: null,
+    };
+
+    room.state.players.push(player);
+    room.sessionTokens.set(playerId, sessionToken);
+    room.socketToPlayer.set(socketId, playerId);
+    room.playerToSocket.set(playerId, socketId);
+
+    appendLog(room.state, {
+      type: 'system',
+      color: assignedColor ?? undefined,
+      playerName: nickname,
+      message: wantsSpectator
+        ? `${nickname} joined as a spectator.`
+        : `${nickname} joined the lobby.`,
+    });
+
+    return { room, player, sessionToken, rejoined: false };
+  }
+
+  selectColor(roomCode: string, playerId: string, color: Color | null): void {
+    const room = this.requireRoom(roomCode);
+    if (room.state.phase !== 'lobby') throw new Error('Cannot change color after game starts');
+
+    const player = this.requirePlayer(room, playerId);
+
+    if (color === null) {
+      // Switch to spectator
+      player.isSpectator = true;
+      player.color = null;
+      player.isReady = false;
+      player.tokens = [];
+      return;
+    }
+
+    if (!COLORS.includes(color)) throw new Error('Invalid color');
+
+    const takenByOther = room.state.players.some(
+      (p) => p.id !== playerId && !p.removed && !p.isSpectator && p.color === color,
+    );
+    if (takenByOther) throw new Error('Color is already taken');
+
+    player.isSpectator = false;
+    player.color = color;
+    player.tokens = createTokensForColor(color);
+    if (player.isHost) player.isReady = true;
+  }
+
+  toggleReady(roomCode: string, playerId: string, ready?: boolean): void {
+    const room = this.requireRoom(roomCode);
+    if (room.state.phase !== 'lobby') throw new Error('Game already started');
+    const player = this.requirePlayer(room, playerId);
+    if (player.isSpectator) throw new Error('Spectators cannot ready up');
+    player.isReady = typeof ready === 'boolean' ? ready : !player.isReady;
+  }
+
+  updateConfig(roomCode: string, playerId: string, patch: Partial<RoomConfig>): void {
+    const room = this.requireRoom(roomCode);
+    if (room.state.phase !== 'lobby') throw new Error('Settings can only be changed in the lobby');
+    const player = this.requirePlayer(room, playerId);
+    if (!player.isHost) throw new Error('Only the host can change room settings');
+
+    const validated = this.validateConfigPatch(patch);
+    room.state.config = { ...room.state.config, ...validated };
+    room.lastActivityAt = Date.now();
+  }
+
+  startMatch(roomCode: string, playerId: string): void {
+    const room = this.requireRoom(roomCode);
+    if (room.state.phase !== 'lobby') throw new Error('Match already started');
+    const host = this.requirePlayer(room, playerId);
+    if (!host.isHost) throw new Error('Only the host can start the match');
+
+    const activePlayers = room.state.players.filter((p) => !p.isSpectator && !p.removed && p.connected);
+    if (activePlayers.length < 2) {
+      throw new Error('Need at least 2 connected players to start');
+    }
+
+    const unready = activePlayers.filter((p) => !p.isHost && !p.isReady);
+    if (unready.length > 0) {
+      throw new Error(`Waiting for ${unready.map((p) => p.nickname).join(', ')} to ready up`);
+    }
+
+    startGame(room.state, Date.now());
+    room.lastActivityAt = Date.now();
+    this.scheduleTurnTimer(room);
+  }
+
+  rollDice(roomCode: string, playerId: string): ReturnType<typeof applyDiceRoll> {
+    const room = this.requireRoom(roomCode);
+    const roll = rollFairDie();
+    const outcome = applyDiceRoll(room.state, playerId, roll, Date.now());
+    room.lastActivityAt = Date.now();
+    this.scheduleTurnTimer(room);
+    return outcome;
+  }
+
+  moveToken(roomCode: string, playerId: string, tokenId: number) {
+    const room = this.requireRoom(roomCode);
+    const res = applyTokenMove(room.state, playerId, tokenId, pickFairPowerUp, Date.now());
+    room.lastActivityAt = Date.now();
+    this.scheduleTurnTimer(room);
+    return res;
+  }
+
+  usePowerUp(roomCode: string, playerId: string, powerUp: PowerUpType): void {
+    const room = this.requireRoom(roomCode);
+    activatePowerUp(room.state, playerId, powerUp);
+    room.lastActivityAt = Date.now();
+  }
+
+  removePlayer(roomCode: string, requesterId: string, targetPlayerId: string): void {
+    const room = this.requireRoom(roomCode);
+    const requester = this.requirePlayer(room, requesterId);
+    if (!requester.isHost) {
+      throw new Error('Only the host can continue without a disconnected player');
+    }
+    const target = this.requirePlayer(room, targetPlayerId);
+    if (target.id === requester.id) throw new Error('Cannot remove yourself');
+    if (target.connected) throw new Error('Player is currently connected');
+
+    if (room.state.phase === 'lobby') {
+      target.removed = true;
+      room.state.players = room.state.players.filter((p) => p.id !== targetPlayerId);
+    } else {
+      removePlayerFromMatch(room.state, targetPlayerId, Date.now());
+    }
+    room.lastActivityAt = Date.now();
+    this.scheduleTurnTimer(room);
+  }
+
+  rematch(roomCode: string, playerId: string, toLobby = false): void {
+    const room = this.requireRoom(roomCode);
+    const player = this.requirePlayer(room, playerId);
+    if (!player.isHost) throw new Error('Only the host can trigger a rematch');
+    if (room.state.phase !== 'finished') throw new Error('Match is not finished yet');
+
+    this.clearTurnTimer(room);
+
+    // Filter out removed players and reset tokens/stats
+    room.state.players = room.state.players.filter((p) => !p.removed);
+    for (const p of room.state.players) {
+      p.finishRank = null;
+      p.powerUps = [];
+      p.stats = createEmptyStats();
+      p.tokens = p.color ? createTokensForColor(p.color) : [];
+      p.isReady = p.isHost || p.connected;
+    }
+
+    if (toLobby) {
+      room.state.phase = 'lobby';
+      room.state.turnOrder = [];
+      room.state.rankings = [];
+      room.state.lastMove = null;
+      room.state.legalMoves = [];
+      room.state.currentRoll = null;
+      room.state.turnDeadlineAt = null;
+      room.state.orbs = [];
+      appendLog(room.state, {
+        type: 'system',
+        message: 'Returned to lobby for next match.',
+      });
+    } else {
+      startGame(room.state, Date.now());
+      this.scheduleTurnTimer(room);
+    }
+    room.lastActivityAt = Date.now();
+  }
+
+  handleDisconnect(socketId: string): { roomCode: string; room: RoomRecord } | null {
+    for (const [roomCode, room] of this.rooms.entries()) {
+      const playerId = room.socketToPlayer.get(socketId);
+      if (!playerId) continue;
+
+      room.socketToPlayer.delete(socketId);
+      if (room.playerToSocket.get(playerId) === socketId) {
+        room.playerToSocket.delete(playerId);
+      }
+
+      const player = room.state.players.find((p) => p.id === playerId);
+      if (player) {
+        player.connected = false;
+        player.disconnectedAt = Date.now();
+
+        if (room.state.phase === 'lobby' && player.isSpectator) {
+          room.state.players = room.state.players.filter((p) => p.id !== playerId);
+        } else {
+          appendLog(room.state, {
+            type: 'system',
+            color: player.color ?? undefined,
+            playerName: player.nickname,
+            message: `${player.nickname} disconnected.`,
+          });
+        }
+
+        // Promote host if needed
+        if (player.isHost) {
+          const nextHost = room.state.players.find(
+            (p) => p.id !== playerId && p.connected && !p.removed && !p.isSpectator,
+          ) ?? room.state.players.find((p) => p.id !== playerId && p.connected && !p.removed);
+
+          if (nextHost) {
+            player.isHost = false;
+            nextHost.isHost = true;
+            nextHost.isReady = true;
+            appendLog(room.state, {
+              type: 'system',
+              color: nextHost.color ?? undefined,
+              playerName: nextHost.nickname,
+              message: `${nextHost.nickname} is now the room host.`,
+            });
+          }
+        }
+
+        this.scheduleTurnTimer(room);
+      }
+
+      return { roomCode, room };
+    }
+    return null;
+  }
+
+  getPlayerContextBySocket(socketId: string): { roomCode: string; room: RoomRecord; player: PlayerState } | null {
+    for (const [roomCode, room] of this.rooms.entries()) {
+      const playerId = room.socketToPlayer.get(socketId);
+      if (!playerId) continue;
+      const player = room.state.players.find((p) => p.id === playerId && !p.removed);
+      if (!player) continue;
+      return { roomCode, room, player };
+    }
+    return null;
+  }
+
+  cleanupStaleRooms(maxIdleMs = 30 * 60 * 1000): number {
+    const now = Date.now();
+    let removed = 0;
+    for (const [code, room] of this.rooms.entries()) {
+      const anyConnected = room.state.players.some((p) => p.connected);
+      if (!anyConnected && now - room.lastActivityAt > maxIdleMs) {
+        this.clearTurnTimer(room);
+        this.rooms.delete(code);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  private scheduleTurnTimer(room: RoomRecord): void {
+    this.clearTurnTimer(room);
+    if (room.state.phase !== 'playing') return;
+
+    const current = getCurrentPlayer(room.state);
+    if (!current) return;
+
+    const baseSeconds = room.state.config.turnTimerSeconds;
+    // If current player is disconnected, give a short 10s reconnect grace before auto-skipping
+    const effectiveSeconds = !current.connected
+      ? Math.min(baseSeconds > 0 ? baseSeconds : 10, 10)
+      : baseSeconds;
+
+    if (effectiveSeconds <= 0) {
+      room.state.turnDeadlineAt = null;
+      return;
+    }
+
+    const now = Date.now();
+    const targetDeadline = now + effectiveSeconds * 1000;
+    // Only shorten deadline if disconnected, otherwise keep existing turnDeadlineAt if valid
+    if (!current.connected || !room.state.turnDeadlineAt || room.state.turnDeadlineAt < now) {
+      room.state.turnDeadlineAt = targetDeadline;
+    }
+
+    const delayMs = Math.max(250, room.state.turnDeadlineAt - now);
+    room.turnTimerHandle = setTimeout(() => {
+      if (room.state.phase !== 'playing') return;
+      handleTurnTimeout(room.state, Date.now());
+      this.scheduleTurnTimer(room);
+      this.onRoomChanged(room.state.roomCode, room.state);
+    }, delayMs);
+  }
+
+  private clearTurnTimer(room: RoomRecord): void {
+    if (room.turnTimerHandle) {
+      clearTimeout(room.turnTimerHandle);
+      room.turnTimerHandle = null;
+    }
+  }
+
+  private validateConfigPatch(patch?: Partial<RoomConfig>): Partial<RoomConfig> {
+    if (!patch || typeof patch !== 'object') return {};
+    const out: Partial<RoomConfig> = {};
+    if (typeof patch.turnTimerSeconds === 'number' && ALLOWED_TIMERS.has(patch.turnTimerSeconds)) {
+      out.turnTimerSeconds = patch.turnTimerSeconds;
+    }
+    if (typeof patch.blockRule === 'boolean') {
+      out.blockRule = patch.blockRule;
+    }
+    if (typeof patch.bonusRollOnCaptureOrHome === 'boolean') {
+      out.bonusRollOnCaptureOrHome = patch.bonusRollOnCaptureOrHome;
+    }
+    if (typeof patch.continueAfterFirstWin === 'boolean') {
+      out.continueAfterFirstWin = patch.continueAfterFirstWin;
+    }
+    if (typeof patch.powerUpsEnabled === 'boolean') {
+      out.powerUpsEnabled = patch.powerUpsEnabled;
+    }
+    return out;
+  }
+
+  private requireRoom(roomCode: string): RoomRecord {
+    const room = this.rooms.get(sanitizeRoomCode(roomCode));
+    if (!room) throw new Error('Room not found');
+    return room;
+  }
+
+  private requirePlayer(room: RoomRecord, playerId: string): PlayerState {
+    const p = room.state.players.find((pl) => pl.id === playerId && !pl.removed);
+    if (!p) throw new Error('Player not found in room');
+    return p;
+  }
+}
