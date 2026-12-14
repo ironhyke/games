@@ -73,6 +73,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [activeTab, setActiveTab] = useState<'log' | 'chat'>('log');
   const prevLogLen = useRef(0);
   const prevWinCount = useRef(0);
+  const prevRollId = useRef<string | null>(null);
 
   const me = state.players.find((p) => p.id === myPlayerId);
   const isHost = Boolean(me?.isHost);
@@ -80,8 +81,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const currentPlayer = state.players.find((p) => p.color === currentColor && !p.removed) ?? null;
   const isMyTurn = state.phase === 'playing' && currentPlayer?.id === myPlayerId;
   const canRoll = isMyTurn && state.turnPhase === 'waiting_for_roll' && !rollingDice;
+  const displayedDiceValue = state.currentRoll ?? state.lastRoll?.roll ?? null;
 
   const liveTitles = useMemo(() => computePlayerTitles(state.players), [state.players]);
+
+  // Animate dice whenever ANY player in the room rolls
+  useEffect(() => {
+    const rollId = state.lastRoll?.id ?? null;
+    if (!rollId || rollId === prevRollId.current) return;
+    prevRollId.current = rollId;
+    setRollingDice(true);
+    const t = window.setTimeout(() => setRollingDice(false), 360);
+    return () => clearTimeout(t);
+  }, [state.lastRoll?.id]);
 
   // Countdown timer synced to server deadline
   useEffect(() => {
@@ -174,7 +186,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   return (
     <div className="game-layout">
       {/* Left Column: Players & Disconnect Controls */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="game-col-players" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="players-grid-mobile">
           {activePlayers.map((p) => {
             const isTurn = state.phase === 'playing' && p.color === currentColor;
@@ -284,7 +296,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       </div>
 
       {/* Center Column: Turn Banner + Board + Dice & Power-up Controls */}
-      <div className="board-stage">
+      <div className="board-stage game-col-board">
         <div
           className="turn-banner"
           style={{
@@ -363,15 +375,15 @@ export const GameScreen: React.FC<GameScreenProps> = ({
 
         {/* Dice + Action Dock */}
         <div className="controls-dock">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: '1 1 240px' }}>
             <Dice3D
-              value={state.currentRoll}
+              value={displayedDiceValue}
               rolling={rollingDice}
               accentColor={isMyTurn && currentColor ? COLOR_HEX[currentColor] : undefined}
               onClick={handleRollClick}
               disabled={!canRoll}
             />
-            <div>
+            <div style={{ minWidth: 0 }}>
               {me?.isSpectator ? (
                 <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
                   Spectator Mode
@@ -388,13 +400,24 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                     : canRoll
                       ? 'Roll Fair Dice'
                       : isMyTurn
-                        ? 'Select Token'
+                        ? `Rolled ${state.currentRoll ?? ''} — Pick Piece`
                         : `${currentPlayer?.nickname ?? 'Opponent'}'s Turn`}
                 </button>
               )}
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                {state.activeDoubleStep && '⚡ Double Step active (2x move)! '}
-                {state.pendingShield && '🛡️ Shield armed for moved token!'}
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 5, fontWeight: 600 }}>
+                {state.lastRoll && !rollingDice && (
+                  <span>
+                    Last roll: <strong>{state.lastRoll.nickname}</strong> rolled{' '}
+                    <strong>{state.lastRoll.roll}</strong>
+                    {state.lastRoll.forfeitedThreeSixes
+                      ? ' (3 sixes — forfeited!)'
+                      : state.lastRoll.autoSkipped
+                        ? ' (no legal move)'
+                        : ''}
+                  </span>
+                )}
+                {state.activeDoubleStep && ' • ⚡ Double Step active (2x)!'}
+                {state.pendingShield && ' • 🛡️ Shield armed!'}
               </div>
             </div>
           </div>
@@ -426,11 +449,68 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               )}
             </div>
           )}
+
+          {/* Individual Piece Choice Bar when it's your turn to move */}
+          {isMyTurn && state.turnPhase === 'waiting_for_move' && me && !me.isSpectator && (
+            <div className="token-choice-bar">
+              <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-secondary)', width: '100%' }}>
+                Tap a highlighted piece on the board or choose below:
+              </div>
+              {me.tokens.map((token) => {
+                const legal = state.legalMoves.find((m) => m.tokenId === token.id);
+                const accent = me.color ? COLOR_HEX[me.color] : 'var(--accent)';
+                const locationLabel =
+                  token.progress < 0
+                    ? 'Yard'
+                    : token.progress === 56
+                      ? 'Home ✓'
+                      : token.progress >= 51
+                        ? `Home ${token.progress - 50}/5`
+                        : `Step ${token.progress}`;
+                const actionLabel = !legal
+                  ? token.progress === 56
+                    ? 'Done'
+                    : token.progress < 0
+                      ? 'Needs 6'
+                      : 'Blocked'
+                  : legal.fromProgress < 0
+                    ? 'Enter!'
+                    : legal.willReachHome
+                      ? '★ Home!'
+                      : legal.willCapture.length > 0
+                        ? '💥 Bonk!'
+                        : `→ ${legal.toProgress}`;
+
+                return (
+                  <button
+                    key={token.id}
+                    type="button"
+                    disabled={!legal}
+                    onClick={() => legal && onMoveToken(token.id)}
+                    className={`token-choice-btn ${legal ? 'legal' : ''}`}
+                    style={{
+                      borderColor: legal ? accent : 'var(--border-color)',
+                      background: legal ? `${accent}18` : 'var(--bg-card-alt)',
+                    }}
+                  >
+                    <span
+                      className="token-choice-dot"
+                      style={{ background: accent }}
+                    >
+                      {token.id + 1}
+                    </span>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 800 }}>{actionLabel}</span>
+                    <span style={{ fontSize: '0.67rem', color: 'var(--text-secondary)' }}>{locationLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Right Column: Reactions + Game Log & Chat */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="game-col-social" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ fontWeight: 800, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: 6 }}>
             <Flame size={16} color="#f59e0b" /> Quick Reactions

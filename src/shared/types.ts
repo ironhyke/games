@@ -88,6 +88,17 @@ export interface LegalMove {
   willCollectOrb: boolean;
 }
 
+export interface LastRollInfo {
+  id: string;
+  playerId: string;
+  nickname: string;
+  color: Color | null;
+  roll: number;
+  autoSkipped: boolean;
+  forfeitedThreeSixes: boolean;
+  timestamp: number;
+}
+
 export interface GameState {
   roomCode: string;
   phase: GamePhase;
@@ -97,6 +108,7 @@ export interface GameState {
   currentTurnIndex: number;
   turnPhase: TurnPhase;
   currentRoll: number | null;
+  lastRoll: LastRollInfo | null;
   consecutiveSixes: number;
   activeDoubleStep: boolean;
   pendingShield: boolean;

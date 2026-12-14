@@ -57,6 +57,7 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  overflow-x: hidden;
   background: var(--bg-app);
   color: var(--text-primary);
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
@@ -73,6 +74,7 @@ h3,
 button {
   font-family: inherit;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .app-shell {
@@ -348,18 +350,54 @@ button {
   width: 100%;
   max-width: 1360px;
   margin: 0 auto;
-  padding: 12px;
+  padding: 8px;
   display: grid;
   grid-template-columns: 1fr;
-  gap: 14px;
+  gap: 10px;
   align-items: start;
 }
+
+.game-col-board { order: 1; }
+.game-col-players { order: 2; }
+.game-col-social { order: 3; }
 
 @media (min-width: 1024px) {
   .game-layout {
     grid-template-columns: 290px minmax(460px, 640px) 320px;
     justify-content: center;
     padding: 16px;
+    gap: 14px;
+  }
+  .game-col-players { order: 1; }
+  .game-col-board { order: 2; }
+  .game-col-social { order: 3; }
+}
+
+@media (max-width: 520px) {
+  .topbar {
+    padding: 8px 10px;
+  }
+  .brand {
+    font-size: 1rem;
+    gap: 6px;
+  }
+  .brand-badge {
+    width: 28px;
+    height: 28px;
+    font-size: 0.95rem;
+  }
+  .icon-btn {
+    padding: 6px 8px;
+    font-size: 0.78rem;
+  }
+  .hide-xs {
+    display: none;
+  }
+  .turn-banner {
+    padding: 8px 10px;
+  }
+  .controls-dock {
+    padding: 10px 12px;
   }
 }
 
@@ -367,8 +405,9 @@ button {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
+  width: 100%;
 }
 
 .turn-banner {
@@ -387,15 +426,16 @@ button {
 .board-frame {
   position: relative;
   width: 100%;
-  max-width: 620px;
+  max-width: min(100%, 600px);
   aspect-ratio: 1 / 1;
-  border-radius: 22px;
-  padding: 8px;
+  border-radius: 18px;
+  padding: 6px;
   background: var(--bg-card);
   border: 2px solid var(--border-color);
   box-shadow: var(--shadow-lg);
   user-select: none;
   overflow: hidden;
+  touch-action: manipulation;
 }
 
 .board-frame.theme-neon {
@@ -502,50 +542,56 @@ button {
   animation: floatUpFade 1.25s ease-out forwards;
 }
 
-/* 3D Dice */
-.dice-scene {
-  width: 68px;
-  height: 68px;
-  perspective: 400px;
-}
-
-.dice-cube {
-  width: 100%;
-  height: 100%;
+/* Reliable 3D-styled Dice */
+.dice-btn {
   position: relative;
-  transform-style: preserve-3d;
-  transition: transform 620ms cubic-bezier(0.22, 1.25, 0.36, 1);
+  width: 66px;
+  height: 66px;
+  flex-shrink: 0;
+  border-radius: 15px;
+  border: 2px solid #cbd5e1;
+  background: linear-gradient(145deg, #ffffff, #e8eefc);
+  padding: 9px;
+  transition: transform 0.2s cubic-bezier(0.22, 1.4, 0.36, 1), box-shadow 0.2s ease;
 }
 
-.dice-cube.rolling {
-  animation: diceTumble 480ms linear infinite;
+.dice-btn.interactive:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.04);
 }
 
-@keyframes diceTumble {
+.dice-btn.interactive:active:not(:disabled) {
+  transform: translateY(3px) scale(0.96);
+}
+
+.dice-btn.rolling {
+  animation: diceTumbleFlat 340ms ease-in-out infinite;
+}
+
+@keyframes diceTumbleFlat {
   0% {
-    transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1.08);
+    transform: rotate(0deg) scale(1.06);
+  }
+  25% {
+    transform: rotate(-14deg) scale(1.13) translateY(-4px);
   }
   50% {
-    transform: rotateX(200deg) rotateY(160deg) rotateZ(90deg) scale(1.16);
+    transform: rotate(12deg) scale(1.16) translateY(-6px);
+  }
+  75% {
+    transform: rotate(-8deg) scale(1.1) translateY(-2px);
   }
   100% {
-    transform: rotateX(360deg) rotateY(360deg) rotateZ(180deg) scale(1.08);
+    transform: rotate(0deg) scale(1.06);
   }
 }
 
-.dice-face {
-  position: absolute;
-  inset: 0;
-  border-radius: 14px;
-  background: linear-gradient(145deg, #ffffff, #e9eefb);
-  border: 2px solid #cbd5e1;
-  box-shadow: inset 0 0 10px rgba(15, 23, 42, 0.08);
+.dice-face-flat {
+  width: 100%;
+  height: 100%;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 1fr);
-  padding: 9px;
   place-items: center;
-  backface-visibility: hidden;
 }
 
 .dice-pip {
@@ -553,20 +599,83 @@ button {
   height: 10px;
   border-radius: 999px;
   background: #1e293b;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .dice-pip.red-pip {
   background: #ef4444;
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
 }
 
-.face-1 { transform: rotateY(0deg) translateZ(34px); }
-.face-2 { transform: rotateY(90deg) translateZ(34px); }
-.face-3 { transform: rotateX(90deg) translateZ(34px); }
-.face-4 { transform: rotateX(-90deg) translateZ(34px); }
-.face-5 { transform: rotateY(-90deg) translateZ(34px); }
-.face-6 { transform: rotateY(180deg) translateZ(34px); }
+.dice-number-tag {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--bg-card);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Individual Token Choice Bar */
+.token-choice-bar {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-color);
+}
+
+.token-choice-bar > div:first-child {
+  grid-column: 1 / -1;
+}
+
+.token-choice-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 4px;
+  border-radius: 12px;
+  border: 2px solid var(--border-color);
+  color: var(--text-primary);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.token-choice-btn.legal:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+}
+
+.token-choice-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.token-choice-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.82rem;
+  display: grid;
+  place-items: center;
+  border: 2px solid #fff;
+  box-shadow: var(--shadow-sm);
+}
 
 /* Controls dock */
 .controls-dock {
