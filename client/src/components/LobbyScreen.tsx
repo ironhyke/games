@@ -344,6 +344,21 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
         <label className="switch-row" style={{ cursor: isHost ? 'pointer' : 'default' }}>
           <div>
+            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Auto-Move Single Choice</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              Automatically move when only one pin can legally move (e.g. 1 pin on field or 1 pin left)
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            disabled={!isHost}
+            checked={state.config.autoMoveSingleOption}
+            onChange={(e) => onUpdateConfig({ autoMoveSingleOption: e.target.checked })}
+          />
+        </label>
+
+        <label className="switch-row" style={{ cursor: isHost ? 'pointer' : 'default' }}>
+          <div>
             <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Victory Memes</div>
             <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
               Show a celebratory meme overlay when a player wins

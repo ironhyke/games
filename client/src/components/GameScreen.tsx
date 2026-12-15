@@ -170,6 +170,19 @@ export const GameScreen: React.FC<GameScreenProps> = ({
           ? `Bonus roll! (${state.consecutiveSixes}/3 sixes) Tap the dice!`
           : 'Your turn — roll the dice!';
       }
+      if (
+        state.config.autoMoveSingleOption &&
+        state.legalMoves.length === 1 &&
+        !(
+          state.config.powerUpsEnabled &&
+          me &&
+          me.powerUps.length > 0 &&
+          !state.activeDoubleStep &&
+          !state.pendingShield
+        )
+      ) {
+        return `You rolled ${state.currentRoll} — moving your only piece...`;
+      }
       return `You rolled ${state.currentRoll}${state.activeDoubleStep ? ' (2x!)' : ''}! Pick a highlighted token.`;
     }
     if (!currentPlayer.connected) {
@@ -179,7 +192,20 @@ export const GameScreen: React.FC<GameScreenProps> = ({
       return `Waiting for ${currentPlayer.nickname} to roll...`;
     }
     return `${currentPlayer.nickname} rolled ${state.currentRoll} — choosing token...`;
-  }, [state.phase, state.turnPhase, state.currentRoll, state.consecutiveSixes, state.activeDoubleStep, currentPlayer, isMyTurn]);
+  }, [
+    state.phase,
+    state.turnPhase,
+    state.currentRoll,
+    state.consecutiveSixes,
+    state.activeDoubleStep,
+    state.pendingShield,
+    state.config.autoMoveSingleOption,
+    state.config.powerUpsEnabled,
+    state.legalMoves.length,
+    me,
+    currentPlayer,
+    isMyTurn,
+  ]);
 
   const activePlayers = state.players.filter((p) => !p.isSpectator && !p.removed);
 

@@ -4,6 +4,7 @@ import {
   COLORS,
   Color,
   GameState,
+  MoveResult,
   PlayerState,
   PowerUpType,
   RoomConfig,
@@ -33,6 +34,7 @@ export interface RoomRecord {
   playerToSocket: Map<string, string>;
   lastActivityAt: number;
   turnTimerHandle: NodeJS.Timeout | null;
+  autoMoveTimerHandle: NodeJS.Timeout | null;
 }
 
 export function sanitizeNickname(raw: unknown): string {
@@ -64,7 +66,16 @@ export function pickFairPowerUp(): PowerUpType {
 export class RoomManager {
   private rooms = new Map<string, RoomRecord>();
 
-  constructor(private readonly onRoomChanged: (roomCode: string, state: GameState) => void) {}
+  constructor(
+    private readonly onRoomChanged: (roomCode: string, state: GameState) => void,
+    private readonly onAutoMove?: (
+      roomCode: string,
+      room: RoomRecord,
+      player: PlayerState,
+      moveResult: MoveResult,
+    ) => void,
+    private readonly autoMoveDelayMs = 550,
+  ) {}
 
   generateUniqueRoomCode(): string {
     for (let attempt = 0; attempt < 50; attempt++) {
@@ -105,6 +116,7 @@ export class RoomManager {
       playerToSocket: new Map(),
       lastActivityAt: Date.now(),
       turnTimerHandle: null,
+      autoMoveTimerHandle: null,
     };
 
     const playerId = crypto.randomUUID();
@@ -307,15 +319,18 @@ export class RoomManager {
 
   rollDice(roomCode: string, playerId: string): ReturnType<typeof applyDiceRoll> {
     const room = this.requireRoom(roomCode);
+    this.clearAutoMoveTimer(room);
     const roll = rollFairDie();
     const outcome = applyDiceRoll(room.state, playerId, roll, Date.now());
     room.lastActivityAt = Date.now();
     this.scheduleTurnTimer(room);
+    this.scheduleAutoMoveIfSingleOption(room, playerId);
     return outcome;
   }
 
   moveToken(roomCode: string, playerId: string, tokenId: number) {
     const room = this.requireRoom(roomCode);
+    this.clearAutoMoveTimer(room);
     const res = applyTokenMove(room.state, playerId, tokenId, pickFairPowerUp, Date.now());
     room.lastActivityAt = Date.now();
     this.scheduleTurnTimer(room);
@@ -324,6 +339,7 @@ export class RoomManager {
 
   usePowerUp(roomCode: string, playerId: string, powerUp: PowerUpType): void {
     const room = this.requireRoom(roomCode);
+    this.clearAutoMoveTimer(room);
     activatePowerUp(room.state, playerId, powerUp);
     room.lastActivityAt = Date.now();
   }
@@ -370,6 +386,7 @@ export class RoomManager {
     if (target.id === requester.id) throw new Error('Cannot remove yourself');
     if (target.connected) throw new Error('Player is currently connected');
 
+    this.clearAutoMoveTimer(room);
     if (room.state.phase === 'lobby') {
       target.removed = true;
       room.state.players = room.state.players.filter((p) => p.id !== targetPlayerId);
@@ -387,6 +404,7 @@ export class RoomManager {
     if (room.state.phase !== 'finished') throw new Error('Match is not finished yet');
 
     this.clearTurnTimer(room);
+    this.clearAutoMoveTimer(room);
 
     // Filter out removed players and reset tokens/stats
     room.state.players = room.state.players.filter((p) => !p.removed);
@@ -490,6 +508,7 @@ export class RoomManager {
       const anyConnected = room.state.players.some((p) => p.connected);
       if (!anyConnected && now - room.lastActivityAt > maxIdleMs) {
         this.clearTurnTimer(room);
+    this.clearAutoMoveTimer(room);
         this.rooms.delete(code);
         removed += 1;
       }
@@ -499,6 +518,7 @@ export class RoomManager {
 
   private scheduleTurnTimer(room: RoomRecord): void {
     this.clearTurnTimer(room);
+    this.clearAutoMoveTimer(room);
     if (room.state.phase !== 'playing') return;
 
     const current = getCurrentPlayer(room.state);
@@ -525,10 +545,54 @@ export class RoomManager {
     const delayMs = Math.max(250, room.state.turnDeadlineAt - now);
     room.turnTimerHandle = setTimeout(() => {
       if (room.state.phase !== 'playing') return;
+      this.clearAutoMoveTimer(room);
       handleTurnTimeout(room.state, Date.now());
       this.scheduleTurnTimer(room);
       this.onRoomChanged(room.state.roomCode, room.state);
     }, delayMs);
+  }
+
+  private scheduleAutoMoveIfSingleOption(room: RoomRecord, playerId: string): void {
+    this.clearAutoMoveTimer(room);
+    if (!room.state.config.autoMoveSingleOption) return;
+    if (room.state.phase !== 'playing' || room.state.turnPhase !== 'waiting_for_move') return;
+    if (room.state.legalMoves.length !== 1) return;
+
+    const current = getCurrentPlayer(room.state);
+    if (!current || current.id !== playerId) return;
+
+    // Keep player's manual choice if they hold an unused power-up they might activate before moving
+    if (
+      room.state.config.powerUpsEnabled &&
+      current.powerUps.length > 0 &&
+      !room.state.activeDoubleStep &&
+      !room.state.pendingShield
+    ) {
+      return;
+    }
+
+    const onlyTokenId = room.state.legalMoves[0].tokenId;
+    room.autoMoveTimerHandle = setTimeout(() => {
+      room.autoMoveTimerHandle = null;
+      if (room.state.phase !== 'playing' || room.state.turnPhase !== 'waiting_for_move') return;
+      const active = getCurrentPlayer(room.state);
+      if (!active || active.id !== playerId) return;
+      if (room.state.legalMoves.length !== 1 || room.state.legalMoves[0].tokenId !== onlyTokenId) return;
+
+      const moveResult = this.moveToken(room.state.roomCode, playerId, onlyTokenId);
+      if (this.onAutoMove) {
+        this.onAutoMove(room.state.roomCode, room, active, moveResult);
+      } else {
+        this.onRoomChanged(room.state.roomCode, room.state);
+      }
+    }, this.autoMoveDelayMs);
+  }
+
+  private clearAutoMoveTimer(room: RoomRecord): void {
+    if (room.autoMoveTimerHandle) {
+      clearTimeout(room.autoMoveTimerHandle);
+      room.autoMoveTimerHandle = null;
+    }
   }
 
   private clearTurnTimer(room: RoomRecord): void {
@@ -555,6 +619,9 @@ export class RoomManager {
     }
     if (typeof patch.powerUpsEnabled === 'boolean') {
       out.powerUpsEnabled = patch.powerUpsEnabled;
+    }
+    if (typeof patch.autoMoveSingleOption === 'boolean') {
+      out.autoMoveSingleOption = patch.autoMoveSingleOption;
     }
     if (typeof patch.memesEnabled === 'boolean') {
       out.memesEnabled = patch.memesEnabled;
