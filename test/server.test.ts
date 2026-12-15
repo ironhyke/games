@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { io as ioClient, Socket } from 'socket.io-client';
-import type { ChatMessage, EmojiReaction, GameState } from '../src/shared/index.js';
+import type { ChatMessage, EmojiReaction, GameState, MoveResult } from '../src/shared/index.js';
+import { applyDiceRoll } from '../src/shared/index.js';
 import { createLudoServer } from '../src/index.js';
-import { rollFairDie } from '../src/roomManager.js';
+import { RoomManager, rollFairDie } from '../src/roomManager.js';
 
 function emitAck<T = Record<string, unknown>>(socket: Socket, event: string, payload?: unknown): Promise<T> {
   return new Promise((resolve) => {
@@ -186,5 +187,45 @@ describe('Multiplayer Socket.IO Server', () => {
       expect(c).toBeGreaterThan(850);
       expect(c).toBeLessThan(1150);
     }
+  });
+
+  it('auto-moves when only one pin can move (1 pin on field or 1 pin left)', async () => {
+    let autoMovedResult: MoveResult | null = null;
+    const manager = new RoomManager(
+      () => {},
+      (_code, _room, _player, res) => {
+        autoMovedResult = res;
+      },
+      25,
+    );
+
+    const { room, player: p1 } = manager.createRoom('s1', 'Alice', '🦊', {
+      autoMoveSingleOption: true,
+    });
+    const { player: p2 } = manager.joinRoom(room.state.roomCode, 's2', 'Bob', '🐼');
+    manager.toggleReady(room.state.roomCode, p2.id, true);
+    manager.startMatch(room.state.roomCode, p1.id);
+
+    // Put 1 pin on the field at progress 4 (3 pins remain in yard) and roll a 3
+    p1.tokens[0].progress = 4;
+    applyDiceRoll(room.state, p1.id, 3, Date.now());
+    expect(room.state.legalMoves).toHaveLength(1);
+
+    // Call scheduleAutoMoveIfSingleOption via rollDice when only 1 pin is left (3 in Home)
+    p1.tokens[0].progress = 56;
+    p1.tokens[1].progress = 56;
+    p1.tokens[2].progress = 56;
+    p1.tokens[3].progress = 10; // only 1 pin left!
+    room.state.turnPhase = 'waiting_for_roll';
+    room.state.currentRoll = null;
+    room.state.legalMoves = [];
+
+    const outcome = manager.rollDice(room.state.roomCode, p1.id);
+    expect(outcome.legalMoves).toHaveLength(1);
+
+    await new Promise((r) => setTimeout(r, 90));
+    expect(autoMovedResult).not.toBeNull();
+    expect(autoMovedResult!.tokenId).toBe(3);
+    expect(p1.tokens[3].progress).toBe(10 + outcome.roll);
   });
 });

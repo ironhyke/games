@@ -58,6 +58,7 @@ export interface RoomConfig {
   bonusRollOnCaptureOrHome: boolean;
   continueAfterFirstWin: boolean;
   powerUpsEnabled: boolean;
+  autoMoveSingleOption: boolean;
   memesEnabled: boolean;
   memeOnFirstHome: boolean;
   memeShowLoserReaction: boolean;
@@ -183,6 +184,7 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   bonusRollOnCaptureOrHome: true,
   continueAfterFirstWin: true,
   powerUpsEnabled: false,
+  autoMoveSingleOption: true,
   memesEnabled: true,
   memeOnFirstHome: false,
   memeShowLoserReaction: true,
