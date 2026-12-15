@@ -106,31 +106,35 @@ class SoundEngine {
 
   playCaptureTier(tier: 1 | 2 | 3 | 4 | 5): void {
     if (this.muted) return;
+    // Crisp tactical hitmarker tick
+    this.playTone(1450, 0.045, 'square', 0.08, 0.14, 980);
+
     if (tier === 1) {
-      // Light tap / cartoon boink
+      // Sneaky bonk + mallet boink
       this.playTone(460, 0.1, 'triangle', 0.13, 0, 210);
-      this.playTone(620, 0.08, 'sine', 0.1, 0.08, 320);
+      this.playTone(620, 0.09, 'sine', 0.11, 0.14, 280);
     } else if (tier === 2) {
-      // Medium slam + squash
-      this.playTone(260, 0.16, 'sawtooth', 0.14, 0, 85);
-      this.playTone(380, 0.22, 'triangle', 0.12, 0.1, 110);
+      // Tactical takedown stinger
+      this.playTone(260, 0.18, 'sawtooth', 0.14, 0, 85);
+      this.playTone(587, 0.15, 'triangle', 0.12, 0.14, 440);
     } else if (tier === 3) {
-      // Heavy thunder crack + anvil clang
-      this.playTone(180, 0.28, 'sawtooth', 0.16, 0, 55);
-      this.playTone(880, 0.18, 'square', 0.11, 0.09, 440);
-      this.playTone(587, 0.25, 'triangle', 0.12, 0.16, 220);
+      // Sniper lock + dramatic among-us style sting
+      this.playTone(1100, 0.07, 'sine', 0.09, 0);
+      this.playTone(180, 0.3, 'sawtooth', 0.16, 0.12, 55);
+      this.playTone(622.25, 0.2, 'sawtooth', 0.11, 0.16, 523.25);
     } else if (tier === 4) {
-      // Brutal cannon boom + debris scatter
-      this.playTone(140, 0.42, 'sawtooth', 0.18, 0, 40);
-      this.playTone(240, 0.24, 'square', 0.12, 0.15, 75);
+      // Brutal finishing move stinger + cannon boom
+      this.playTone(140, 0.44, 'sawtooth', 0.18, 0.1, 40);
+      this.playTone(622.25, 0.25, 'sawtooth', 0.12, 0, 523.25);
       [740, 620, 520, 420].forEach((f, i) => {
-        this.playTone(f, 0.11, 'triangle', 0.09, 0.25 + i * 0.08, f * 0.6);
+        this.playTone(f, 0.11, 'triangle', 0.09, 0.28 + i * 0.08, f * 0.6);
       });
     } else {
-      // Tier 5: Dramatic impact + cartoon sad trombone (wah-wah-wah-waaaah)
-      this.playTone(150, 0.35, 'sawtooth', 0.17, 0, 45);
+      // Tier 5: Dramatic ejection stinger + cartoon sad trombone
+      this.playTone(622.25, 0.26, 'sawtooth', 0.13, 0, 523.25);
+      this.playTone(150, 0.35, 'sawtooth', 0.17, 0.15, 45);
       const notes = [311.13, 293.66, 277.18, 261.63];
-      const delays = [0.38, 0.72, 1.06, 1.42];
+      const delays = [0.46, 0.8, 1.14, 1.5];
       notes.forEach((f, i) => {
         const dur = i === 3 ? 0.85 : 0.28;
         this.playTone(f, dur, 'sawtooth', 0.11, delays[i], i === 3 ? f * 0.86 : f * 0.96);
