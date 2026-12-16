@@ -14,6 +14,7 @@ import {
   handleTurnTimeout,
   progressToTrackIndex,
   removePlayerFromMatch,
+  selectMostAdvancedLegalMove,
   startGame,
 } from '../src/index.js';
 import type { Color, GameState, PlayerState } from '../src/index.js';
@@ -277,5 +278,36 @@ describe('House rules and Power-ups', () => {
     removePlayerFromMatch(state, 'p2', 6000);
     expect(state.phase).toBe('finished');
     expect(state.rankings).toEqual(['red']);
+  });
+
+  it('auto-rolls and moves the most advanced pin on turn timeout', () => {
+    const state = setupTwoPlayerGame({ turnTimerSeconds: 15 });
+    state.players[0].tokens[0].progress = 8;
+    state.players[0].tokens[1].progress = 32; // most advanced pin out
+    state.players[0].tokens[2].progress = -1; // yard
+
+    const moveRes = handleTurnTimeout(state, 16000, 4);
+    expect(moveRes).not.toBeNull();
+    expect(moveRes!.tokenId).toBe(1);
+    expect(state.players[0].tokens[1].progress).toBe(36);
+    expect(state.players[0].tokens[0].progress).toBe(8);
+    expect(getCurrentPlayer(state)?.id).toBe('p2');
+  });
+
+  it('auto-moves most advanced legal pin if timer expires during waiting_for_move', () => {
+    const state = setupTwoPlayerGame({ turnTimerSeconds: 15 });
+    state.players[0].tokens[0].progress = 12;
+    state.players[0].tokens[1].progress = 53; // needs 3 to finish
+    state.players[0].tokens[2].progress = 28;
+
+    // Roll 5: token 1 (53) cannot move (overshoots 56), so most advanced legal pin is token 2 (28)
+    applyDiceRoll(state, 'p1', 5, 2000);
+    expect(selectMostAdvancedLegalMove(state.legalMoves)?.tokenId).toBe(2);
+
+    const moveRes = handleTurnTimeout(state, 17000);
+    expect(moveRes).not.toBeNull();
+    expect(moveRes!.tokenId).toBe(2);
+    expect(state.players[0].tokens[2].progress).toBe(33);
+    expect(getCurrentPlayer(state)?.id).toBe('p2');
   });
 });

@@ -260,7 +260,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div>
             <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Turn Timer</div>
             <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              Auto-skips idle turns so the game never stalls
+              Auto-rolls &amp; moves the most advanced pin when time runs out
             </div>
           </div>
           <select

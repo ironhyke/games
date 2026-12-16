@@ -18,6 +18,7 @@ import {
   getCurrentPlayer,
   handleTurnTimeout,
   removePlayerFromMatch,
+  selectMostAdvancedLegalMove,
   startGame,
 } from '@ludo/shared';
 
@@ -75,6 +76,11 @@ export class RoomManager {
       moveResult: MoveResult,
     ) => void,
     private readonly autoMoveDelayMs = 550,
+    private readonly onAutoRoll?: (
+      roomCode: string,
+      player: PlayerState,
+      outcome: ReturnType<typeof applyDiceRoll>,
+    ) => void,
   ) {}
 
   generateUniqueRoomCode(): string {
@@ -317,14 +323,22 @@ export class RoomManager {
     this.scheduleTurnTimer(room);
   }
 
-  rollDice(roomCode: string, playerId: string): ReturnType<typeof applyDiceRoll> {
+  rollDice(
+    roomCode: string,
+    playerId: string,
+    options?: { forceAutoMoveMostAdvanced?: boolean },
+  ): ReturnType<typeof applyDiceRoll> {
     const room = this.requireRoom(roomCode);
     this.clearAutoMoveTimer(room);
     const roll = rollFairDie();
     const outcome = applyDiceRoll(room.state, playerId, roll, Date.now());
     room.lastActivityAt = Date.now();
     this.scheduleTurnTimer(room);
-    this.scheduleAutoMoveIfSingleOption(room, playerId);
+    if (options?.forceAutoMoveMostAdvanced) {
+      this.scheduleTimeoutAutoMove(room, playerId);
+    } else {
+      this.scheduleAutoMoveIfSingleOption(room, playerId);
+    }
     return outcome;
   }
 
@@ -546,10 +560,80 @@ export class RoomManager {
     room.turnTimerHandle = setTimeout(() => {
       if (room.state.phase !== 'playing') return;
       this.clearAutoMoveTimer(room);
+
+      const timedOutPlayer = getCurrentPlayer(room.state);
+      if (!timedOutPlayer) {
+        handleTurnTimeout(room.state, Date.now());
+        this.scheduleTurnTimer(room);
+        this.onRoomChanged(room.state.roomCode, room.state);
+        return;
+      }
+
+      if (room.state.turnPhase === 'waiting_for_roll') {
+        timedOutPlayer.stats.skippedTurns += 1;
+        appendLog(room.state, {
+          type: 'skip',
+          color: timedOutPlayer.color ?? undefined,
+          playerName: timedOutPlayer.nickname,
+          message: `${timedOutPlayer.nickname} ran out of time — auto-rolling dice!`,
+        });
+        const outcome = this.rollDice(room.state.roomCode, timedOutPlayer.id, {
+          forceAutoMoveMostAdvanced: true,
+        });
+        this.onAutoRoll?.(room.state.roomCode, timedOutPlayer, outcome);
+        this.onRoomChanged(room.state.roomCode, room.state);
+        return;
+      }
+
+      if (room.state.turnPhase === 'waiting_for_move') {
+        const bestMove = selectMostAdvancedLegalMove(room.state.legalMoves);
+        if (bestMove) {
+          timedOutPlayer.stats.skippedTurns += 1;
+          appendLog(room.state, {
+            type: 'skip',
+            color: timedOutPlayer.color ?? undefined,
+            playerName: timedOutPlayer.nickname,
+            message: `${timedOutPlayer.nickname} ran out of time — auto-moving most advanced pin.`,
+          });
+          const moveResult = this.moveToken(
+            room.state.roomCode,
+            timedOutPlayer.id,
+            bestMove.tokenId,
+          );
+          if (this.onAutoMove) {
+            this.onAutoMove(room.state.roomCode, room, timedOutPlayer, moveResult);
+          } else {
+            this.onRoomChanged(room.state.roomCode, room.state);
+          }
+          return;
+        }
+      }
+
       handleTurnTimeout(room.state, Date.now());
       this.scheduleTurnTimer(room);
       this.onRoomChanged(room.state.roomCode, room.state);
     }, delayMs);
+  }
+
+  private scheduleTimeoutAutoMove(room: RoomRecord, playerId: string): void {
+    this.clearAutoMoveTimer(room);
+    if (room.state.phase !== 'playing' || room.state.turnPhase !== 'waiting_for_move') return;
+    const bestMove = selectMostAdvancedLegalMove(room.state.legalMoves);
+    if (!bestMove) return;
+
+    const targetTokenId = bestMove.tokenId;
+    room.autoMoveTimerHandle = setTimeout(() => {
+      room.autoMoveTimerHandle = null;
+      if (room.state.phase !== 'playing' || room.state.turnPhase !== 'waiting_for_move') return;
+      const active = getCurrentPlayer(room.state);
+      if (!active || active.id !== playerId) return;
+      const moveResult = this.moveToken(room.state.roomCode, playerId, targetTokenId);
+      if (this.onAutoMove) {
+        this.onAutoMove(room.state.roomCode, room, active, moveResult);
+      } else {
+        this.onRoomChanged(room.state.roomCode, room.state);
+      }
+    }, this.autoMoveDelayMs);
   }
 
   private scheduleAutoMoveIfSingleOption(room: RoomRecord, playerId: string): void {

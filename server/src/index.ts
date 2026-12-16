@@ -123,6 +123,14 @@ export function createLudoServer() {
     (roomCode, room, mover, moveResult) => {
       emitMoveOutcome(roomCode, room, mover, moveResult);
     },
+    550,
+    (roomCode, player, outcome) => {
+      io.to(roomCode).emit('game:rolled', {
+        playerId: player.id,
+        color: player.color,
+        ...outcome,
+      });
+    },
   );
 
   app.get('/api/health', (_req, res) => {
