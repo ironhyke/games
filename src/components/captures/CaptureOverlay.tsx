@@ -23,6 +23,13 @@ const TIER_COMPONENT_REGISTRY: Record<string, React.FC<CaptureAnimationProps>> =
   Tier5MaxTragedy,
 };
 
+export const EXECUTION_VIDEO_CLIPS = [
+  '/videos/kill-1.mp4',
+  '/videos/kill-2.mp4',
+  '/videos/kill-3.mp4',
+  '/videos/kill-4.mp4',
+] as const;
+
 function hashSeed(str: string): number {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) {
@@ -53,12 +60,16 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({
 }) => {
   const [captureGif, setCaptureGif] = useState<MemeItem | null>(null);
   const [gifFailed, setGifFailed] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
 
   const tierConfig: CaptureTierConfig = mapProgressToCaptureTier(event.progressLost, eventsConfig);
   const TierComponent = TIER_COMPONENT_REGISTRY[tierConfig.component] ?? Tier1LightTap;
   const maxAllowed = tierConfig.tier === 5 ? 3500 : 2500;
-  const baseDuration = Math.max(tierConfig.durationMs, showMemes ? 2100 : tierConfig.durationMs);
+  const baseDuration = Math.max(tierConfig.durationMs, 2150);
   const durationMs = reducedEffects ? 1100 : Math.min(maxAllowed, baseDuration);
+
+  const seed = hashSeed(event.eventId);
+  const clipUrl = EXECUTION_VIDEO_CLIPS[seed % EXECUTION_VIDEO_CLIPS.length];
 
   useEffect(() => {
     soundEngine.playCaptureTier(tierConfig.tier);
@@ -71,7 +82,7 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({
     let active = true;
     pickMemeWithShuffleBag({
       category: 'capture',
-      seed: hashSeed(event.eventId),
+      seed,
       source: memeSource,
       rating: memeRating,
       config: eventsConfig,
@@ -81,7 +92,7 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({
     return () => {
       active = false;
     };
-  }, [event.eventId, showMemes, reducedEffects, memeSource, memeRating, eventsConfig]);
+  }, [event.eventId, seed, showMemes, reducedEffects, memeSource, memeRating, eventsConfig]);
 
   return (
     <div
@@ -103,7 +114,32 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({
         </div>
       ) : (
         <div className="cap-stack">
-          <TierComponent event={event} tierConfig={tierConfig} />
+          {!videoFailed ? (
+            <div className={`cap-stage cap-among-kill-bg cap-tier-${tierConfig.tier}`}>
+              <div className="cap-finisher-tag">
+                TIER {tierConfig.tier} • {tierConfig.vibe.toUpperCase()}
+              </div>
+              <div className="cap-video-wrap">
+                <video
+                  key={clipUrl}
+                  src={clipUrl}
+                  autoPlay
+                  muted
+                  playsInline
+                  loop
+                  className="cap-exec-video"
+                  onError={() => setVideoFailed(true)}
+                />
+              </div>
+              <div className={`cap-caption cap-caption-${tierConfig.tier}`}>{tierConfig.caption}</div>
+              <div className="cap-sub">
+                {event.attacker.nickname} executed {event.victim.nickname} (-{event.progressLost} steps)
+              </div>
+            </div>
+          ) : (
+            <TierComponent event={event} tierConfig={tierConfig} />
+          )}
+
           {showMemes && captureGif && !gifFailed && (
             <div className="cap-gif-card">
               <img

@@ -14,7 +14,7 @@ import {
 } from './shared/index.js';
 import { HelpCircle, Moon, Music, Palette, Settings, Sun, Volume2, VolumeX, X } from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
-import { CaptureOverlay } from './components/captures/CaptureOverlay';
+import { CaptureOverlay, EXECUTION_VIDEO_CLIPS } from './components/captures/CaptureOverlay';
 import { GameScreen } from './components/GameScreen';
 import { LandingScreen } from './components/LandingScreen';
 import { LobbyScreen } from './components/LobbyScreen';
@@ -111,9 +111,12 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  // Preload victory, capture, and loser memes during gameplay so overlays appear instantaneously
+  // Preload execution videos + victory, capture, and loser memes during gameplay
   useEffect(() => {
     if (!gameState || gameState.phase !== 'playing') return;
+    EXECUTION_VIDEO_CLIPS.forEach((url) => {
+      fetch(url).catch(() => {});
+    });
     if (!prefs.memesEnabled || !gameState.config.memesEnabled) return;
     loadMemesForCategory(
       'victory',
