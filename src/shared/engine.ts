@@ -794,18 +794,71 @@ export function applyTokenMove(
 }
 
 /**
- * Handle turn timeout: auto-skip turn (or auto-move? Prompt says: "auto-skip after a timeout" for disconnects and "Turn timer so the game never stalls").
- * Auto-skipping on timeout keeps fairness 100% transparent and predictable!
+ * Selects the legal move belonging to the most advanced pin (highest `fromProgress`),
+ * breaking ties by lowest tokenId. Prefers pins already out on the board over yard pins (-1).
  */
-export function handleTurnTimeout(state: GameState, now = Date.now()): void {
-  if (state.phase !== 'playing') return;
+export function selectMostAdvancedLegalMove(legalMoves: readonly LegalMove[]): LegalMove | null {
+  if (legalMoves.length === 0) return null;
+  return legalMoves.reduce((best, curr) => {
+    if (curr.fromProgress !== best.fromProgress) {
+      return curr.fromProgress > best.fromProgress ? curr : best;
+    }
+    return curr.tokenId < best.tokenId ? curr : best;
+  });
+}
+
+/**
+ * Handle turn timeout:
+ * - If `fairRoll` is provided when waiting_for_roll, rolls fairly and auto-moves the most advanced legal pin.
+ * - If waiting_for_move, auto-moves the most advanced legal pin.
+ * - Falls back to skipping if no roll is provided or no move is legal.
+ */
+export function handleTurnTimeout(
+  state: GameState,
+  now = Date.now(),
+  fairRoll?: number,
+  randomPowerUpPicker?: () => PowerUpType,
+): MoveResult | null {
+  if (state.phase !== 'playing') return null;
   const current = getCurrentPlayer(state);
   if (!current) {
     advanceTurn(state, now);
-    return;
+    return null;
   }
 
   current.stats.skippedTurns += 1;
+
+  if (state.turnPhase === 'waiting_for_roll' && fairRoll !== undefined) {
+    appendLog(state, {
+      type: 'skip',
+      color: current.color ?? undefined,
+      playerName: current.nickname,
+      message: `${current.nickname} ran out of time — auto-rolling dice!`,
+    });
+    const outcome = applyDiceRoll(state, current.id, fairRoll, now);
+    if (outcome.forfeitedThreeSixes || outcome.autoSkipped || state.phase !== 'playing') {
+      return null;
+    }
+    const bestMove = selectMostAdvancedLegalMove(state.legalMoves);
+    if (bestMove) {
+      return applyTokenMove(state, current.id, bestMove.tokenId, randomPowerUpPicker, now);
+    }
+    return null;
+  }
+
+  if (state.turnPhase === 'waiting_for_move') {
+    const bestMove = selectMostAdvancedLegalMove(state.legalMoves);
+    if (bestMove) {
+      appendLog(state, {
+        type: 'skip',
+        color: current.color ?? undefined,
+        playerName: current.nickname,
+        message: `${current.nickname} ran out of time — auto-moving most advanced pin.`,
+      });
+      return applyTokenMove(state, current.id, bestMove.tokenId, randomPowerUpPicker, now);
+    }
+  }
+
   appendLog(state, {
     type: 'skip',
     color: current.color ?? undefined,
@@ -813,6 +866,7 @@ export function handleTurnTimeout(state: GameState, now = Date.now()): void {
     message: `${current.nickname} ran out of time — turn skipped.`,
   });
   advanceTurn(state, now);
+  return null;
 }
 
 /**
