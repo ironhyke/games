@@ -26,6 +26,7 @@ export interface TokenState {
 export interface PlayerStats {
   rolls: number;
   sixes: number;
+  rollCounts: [number, number, number, number, number, number];
   captures: number;
   capturedCount: number;
   tokensHome: number;
@@ -59,6 +60,7 @@ export interface RoomConfig {
   continueAfterFirstWin: boolean;
   powerUpsEnabled: boolean;
   autoMoveSingleOption: boolean;
+  balancedDice: boolean;
   memesEnabled: boolean;
   memeOnFirstHome: boolean;
   memeShowLoserReaction: boolean;
@@ -185,6 +187,7 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   continueAfterFirstWin: true,
   powerUpsEnabled: false,
   autoMoveSingleOption: true,
+  balancedDice: true,
   memesEnabled: true,
   memeOnFirstHome: false,
   memeShowLoserReaction: true,

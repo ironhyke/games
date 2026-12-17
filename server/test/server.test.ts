@@ -228,4 +228,26 @@ describe('Multiplayer Socket.IO Server', () => {
     expect(autoMovedResult!.tokenId).toBe(3);
     expect(p1.tokens[3].progress).toBe(10 + outcome.roll);
   });
+
+  it('gives every player equal 1-6 distribution over 12 rolls when balancedDice is enabled', () => {
+    const manager = new RoomManager(() => {});
+    const { room, player: p1 } = manager.createRoom('s1', 'Alice', '🦊', { balancedDice: true });
+    const { player: p2 } = manager.joinRoom(room.state.roomCode, 's2', 'Bob', '🐼');
+    manager.toggleReady(room.state.roomCode, p2.id, true);
+    manager.startMatch(room.state.roomCode, p1.id);
+
+    const p1Rolls: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      room.state.currentTurnIndex = 0;
+      room.state.turnPhase = 'waiting_for_roll';
+      room.state.consecutiveSixes = 0;
+      const out = manager.rollDice(room.state.roomCode, p1.id);
+      p1Rolls.push(out.roll);
+    }
+
+    for (let face = 1; face <= 6; face++) {
+      expect(p1Rolls.filter((r) => r === face)).toHaveLength(2);
+    }
+    expect(p1.stats.rollCounts).toEqual([2, 2, 2, 2, 2, 2]);
+  });
 });

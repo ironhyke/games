@@ -344,6 +344,21 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
         <label className="switch-row" style={{ cursor: isHost ? 'pointer' : 'default' }}>
           <div>
+            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Balanced Dice Bag (Anti-Streak)</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              Shuffled 12-die bag per player: equal 1–6 odds, stops runaway 20-six streaks (uncheck for pure random)
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            disabled={!isHost}
+            checked={state.config.balancedDice}
+            onChange={(e) => onUpdateConfig({ balancedDice: e.target.checked })}
+          />
+        </label>
+
+        <label className="switch-row" style={{ cursor: isHost ? 'pointer' : 'default' }}>
+          <div>
             <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Auto-Move Single Choice</div>
             <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
               Automatically move when only one pin can legally move (e.g. 1 pin on field or 1 pin left)

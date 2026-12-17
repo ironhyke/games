@@ -115,7 +115,7 @@ export const WinnerModal: React.FC<WinnerModalProps> = ({ state, isHost, onRemat
                     <strong style={{ color: 'var(--text-primary)' }}>{p.stats.rolls}</strong> Rolls
                   </div>
                   <div>
-                    <strong style={{ color: 'var(--text-primary)' }}>{p.stats.sixes}</strong> Sixes
+                    <strong style={{ color: 'var(--text-primary)' }}>{p.stats.sixes}/{p.stats.rolls}</strong> Sixes
                   </div>
                   <div>
                     <strong style={{ color: 'var(--text-primary)' }}>{p.stats.captures}</strong> Captures

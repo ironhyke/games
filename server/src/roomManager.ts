@@ -33,6 +33,8 @@ export interface RoomRecord {
   socketToPlayer: Map<string, string>;
   /** playerId -> socketId */
   playerToSocket: Map<string, string>;
+  /** playerId -> remaining shuffled 12-die bag when balancedDice is ON */
+  diceBags: Map<string, number[]>;
   lastActivityAt: number;
   turnTimerHandle: NodeJS.Timeout | null;
   autoMoveTimerHandle: NodeJS.Timeout | null;
@@ -120,6 +122,7 @@ export class RoomManager {
       sessionTokens: new Map(),
       socketToPlayer: new Map(),
       playerToSocket: new Map(),
+      diceBags: new Map(),
       lastActivityAt: Date.now(),
       turnTimerHandle: null,
       autoMoveTimerHandle: null,
@@ -318,9 +321,26 @@ export class RoomManager {
       throw new Error(`Waiting for ${unready.map((p) => p.nickname).join(', ')} to ready up`);
     }
 
+    room.diceBags.clear();
     startGame(room.state, Date.now());
     room.lastActivityAt = Date.now();
     this.scheduleTurnTimer(room);
+  }
+
+  private drawDieForPlayer(room: RoomRecord, playerId: string): number {
+    if (!room.state.config.balancedDice) {
+      return rollFairDie();
+    }
+    let bag = room.diceBags.get(playerId);
+    if (!bag || bag.length === 0) {
+      bag = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6];
+      for (let i = bag.length - 1; i > 0; i--) {
+        const j = crypto.randomInt(0, i + 1);
+        [bag[i], bag[j]] = [bag[j], bag[i]];
+      }
+      room.diceBags.set(playerId, bag);
+    }
+    return bag.pop()!;
   }
 
   rollDice(
@@ -330,7 +350,7 @@ export class RoomManager {
   ): ReturnType<typeof applyDiceRoll> {
     const room = this.requireRoom(roomCode);
     this.clearAutoMoveTimer(room);
-    const roll = rollFairDie();
+    const roll = this.drawDieForPlayer(room, playerId);
     const outcome = applyDiceRoll(room.state, playerId, roll, Date.now());
     room.lastActivityAt = Date.now();
     this.scheduleTurnTimer(room);
@@ -419,6 +439,7 @@ export class RoomManager {
 
     this.clearTurnTimer(room);
     this.clearAutoMoveTimer(room);
+    room.diceBags.clear();
 
     // Filter out removed players and reset tokens/stats
     room.state.players = room.state.players.filter((p) => !p.removed);
@@ -523,6 +544,7 @@ export class RoomManager {
       if (!anyConnected && now - room.lastActivityAt > maxIdleMs) {
         this.clearTurnTimer(room);
     this.clearAutoMoveTimer(room);
+    room.diceBags.clear();
         this.rooms.delete(code);
         removed += 1;
       }
@@ -706,6 +728,9 @@ export class RoomManager {
     }
     if (typeof patch.autoMoveSingleOption === 'boolean') {
       out.autoMoveSingleOption = patch.autoMoveSingleOption;
+    }
+    if (typeof patch.balancedDice === 'boolean') {
+      out.balancedDice = patch.balancedDice;
     }
     if (typeof patch.memesEnabled === 'boolean') {
       out.memesEnabled = patch.memesEnabled;
