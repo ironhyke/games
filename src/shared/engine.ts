@@ -30,6 +30,7 @@ export function createEmptyStats(): PlayerStats {
   return {
     rolls: 0,
     sixes: 0,
+    rollCounts: [0, 0, 0, 0, 0, 0],
     captures: 0,
     capturedCount: 0,
     tokensHome: 0,
@@ -373,6 +374,7 @@ export function applyDiceRoll(state: GameState, playerId: string, roll: number, 
   }
 
   player.stats.rolls += 1;
+  player.stats.rollCounts[roll - 1] = (player.stats.rollCounts[roll - 1] ?? 0) + 1;
   if (roll === 6) {
     player.stats.sixes += 1;
     state.consecutiveSixes += 1;
