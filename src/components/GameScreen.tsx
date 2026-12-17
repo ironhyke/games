@@ -70,7 +70,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [rollingDice, setRollingDice] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [chatText, setChatText] = useState('');
-  const [activeTab, setActiveTab] = useState<'log' | 'chat'>('log');
+  const [activeTab, setActiveTab] = useState<'log' | 'chat' | 'audit'>('log');
   const prevLogLen = useRef(0);
   const prevWinCount = useRef(0);
   const prevRollId = useRef<string | null>(null);
@@ -278,7 +278,7 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 {/* Power-up inventory & mini stats */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                    💥 {p.stats.captures} • 🎲6: {p.stats.sixes}
+                    💥 {p.stats.captures} • 🎲6: {p.stats.sixes}/{p.stats.rolls}
                   </span>
                   {myTitles[0] && p.stats.rolls >= 3 && (
                     <span className="badge" style={{ background: 'var(--bg-pill)', color: 'var(--accent)', fontSize: '0.68rem' }}>
@@ -602,22 +602,30 @@ export const GameScreen: React.FC<GameScreenProps> = ({
         </div>
 
         <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 6 }}>
             <button
               type="button"
               className={`btn ${activeTab === 'log' ? 'btn-primary' : 'btn-secondary'}`}
-              style={{ flex: 1, padding: '8px 10px', fontSize: '0.84rem' }}
+              style={{ flex: 1, padding: '8px 8px', fontSize: '0.8rem' }}
               onClick={() => setActiveTab('log')}
             >
-              <ScrollText size={15} /> Roll Log ({state.logs.length})
+              <ScrollText size={14} /> Log ({state.logs.length})
+            </button>
+            <button
+              type="button"
+              className={`btn ${activeTab === 'audit' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ flex: 1, padding: '8px 8px', fontSize: '0.8rem' }}
+              onClick={() => setActiveTab('audit')}
+            >
+              🎲 Dice Audit
             </button>
             <button
               type="button"
               className={`btn ${activeTab === 'chat' ? 'btn-primary' : 'btn-secondary'}`}
-              style={{ flex: 1, padding: '8px 10px', fontSize: '0.84rem' }}
+              style={{ flex: 1, padding: '8px 8px', fontSize: '0.8rem' }}
               onClick={() => setActiveTab('chat')}
             >
-              <MessageCircle size={15} /> Chat ({chatMessages.length})
+              <MessageCircle size={14} /> Chat ({chatMessages.length})
             </button>
           </div>
 
@@ -634,6 +642,33 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   {entry.message}
                 </div>
               ))}
+            </div>
+          ) : activeTab === 'audit' ? (
+            <div className="log-list" style={{ gap: 8 }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                Mode: {state.config.balancedDice ? 'Balanced 12-Die Bag (Equal 1–6)' : 'Pure CSPRNG Random'}
+              </div>
+              {activePlayers.map((p) => {
+                const counts = p.stats.rollCounts ?? [0, 0, 0, 0, 0, 0];
+                return (
+                  <div
+                    key={`audit-${p.id}`}
+                    className="log-item"
+                    style={{ borderLeftColor: p.color ? COLOR_HEX[p.color] : 'var(--accent)' }}
+                  >
+                    <div style={{ fontWeight: 800, marginBottom: 4 }}>
+                      {p.avatar} {p.nickname} ({p.stats.rolls} rolls)
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 4, textAlign: 'center', fontSize: '0.72rem' }}>
+                      {[1, 2, 3, 4, 5, 6].map((face, i) => (
+                        <div key={face} style={{ padding: '2px 0', borderRadius: 6, background: 'var(--bg-card)' }}>
+                          <strong>{face}</strong>: {counts[i] ?? 0}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
