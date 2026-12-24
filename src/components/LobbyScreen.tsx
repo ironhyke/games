@@ -1,12 +1,23 @@
 import React, { useState } from 'react';
-import { COLORS, Color, GameState, RoomConfig } from '../shared/index.js';
-import { Check, Copy, Crown, Eye, ImagePlus, LogOut, Play, Shield, Sparkles } from 'lucide-react';
+import {
+  COLORS,
+  Color,
+  DEFAULT_CHAOS_CONFIG,
+  GameModeId,
+  GameState,
+  PIN_CLASSES,
+  PinClass,
+  RoomConfig,
+  WinCondition,
+} from '../shared/index.js';
+import { Check, Copy, Crown, Eye, ImagePlus, LogOut, Play, Shield, Sparkles, Swords } from 'lucide-react';
 
 interface LobbyScreenProps {
   state: GameState;
   myPlayerId: string;
   error: string | null;
   onSelectColor: (color: Color | null) => void;
+  onSelectPinClasses: (classes: PinClass[]) => void;
   onToggleReady: () => void;
   onUpdateConfig: (patch: Partial<RoomConfig>) => void;
   onUploadMeme: (title: string, dataUrl: string) => void;
@@ -27,6 +38,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   myPlayerId,
   error,
   onSelectColor,
+  onSelectPinClasses,
   onToggleReady,
   onUpdateConfig,
   onUploadMeme,
@@ -147,6 +159,58 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </div>
         </div>
 
+        {state.config.pinClassesEnabled && me && !me.isSpectator && (
+          <div>
+            <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Swords size={15} color="#8b5cf6" /> Your Pin Class Loadout (#1–#4)
+            </div>
+            <div className="loadout-grid">
+              {[0, 1, 2, 3].map((idx) => {
+                const chosen: PinClass = me.pinClasses?.[idx] ?? 'standard';
+                const info = DEFAULT_CHAOS_CONFIG.classes[chosen];
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 12,
+                      border: '1.5px solid var(--border-color)',
+                      background: 'var(--bg-card-alt)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', fontWeight: 800 }}>
+                      <span>Pin #{idx + 1}</span>
+                      <span>{info.emoji} {info.label}</span>
+                    </div>
+                    <select
+                      className="input"
+                      style={{ padding: '5px 8px', fontSize: '0.82rem' }}
+                      value={chosen}
+                      onChange={(e) => {
+                        const next = [...(me.pinClasses ?? ['standard', 'bishop', 'sniper', 'ninja'])] as PinClass[];
+                        next[idx] = e.target.value as PinClass;
+                        onSelectPinClasses(next);
+                      }}
+                    >
+                      {PIN_CLASSES.map((c) => (
+                        <option key={c} value={c}>
+                          {DEFAULT_CHAOS_CONFIG.classes[c].emoji} {DEFAULT_CHAOS_CONFIG.classes[c].label}
+                        </option>
+                      ))}
+                    </select>
+                    <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+                      {info.abilityName}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         <div>
           <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: 8 }}>
             Players ({activePlayers.length}/4)
@@ -250,10 +314,58 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
       {/* Room Rules & Settings */}
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h3 style={{ margin: 0 }}>House Rules</h3>
+          <h3 style={{ margin: 0 }}>Mode &amp; House Rules</h3>
           <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
             {isHost ? 'You control settings' : 'Host controls settings'}
           </span>
+        </div>
+
+        {/* Game Mode Presets */}
+        <div>
+          <div style={{ fontWeight: 700, fontSize: '0.82rem', marginBottom: 6, color: 'var(--text-secondary)' }}>
+            Game Mode
+          </div>
+          <div className="mode-grid">
+            {(Object.keys(DEFAULT_CHAOS_CONFIG.modes) as GameModeId[]).map((modeId) => {
+              const modeInfo = DEFAULT_CHAOS_CONFIG.modes[modeId];
+              const active = state.config.mode === modeId;
+              return (
+                <button
+                  key={modeId}
+                  type="button"
+                  disabled={!isHost}
+                  className={`mode-pill ${active ? 'active' : ''}`}
+                  onClick={() => onUpdateConfig({ mode: modeId })}
+                >
+                  <div style={{ fontWeight: 800, fontSize: '0.82rem' }}>{modeInfo.label}</div>
+                  <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', lineHeight: 1.25, marginTop: 2 }}>
+                    {modeInfo.description}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Win Condition */}
+        <div className="switch-row">
+          <div>
+            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Win Condition</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              Classic (4 home), Points (200 pts), or Last Pin Standing
+            </div>
+          </div>
+          <select
+            className="input"
+            style={{ width: 'auto', padding: '7px 10px', fontSize: '0.85rem' }}
+            disabled={!isHost}
+            value={state.config.winCondition}
+            onChange={(e) => onUpdateConfig({ mode: 'custom', winCondition: e.target.value as WinCondition })}
+          >
+            <option value="classic">Classic (All 4 Home)</option>
+            <option value="points">Points Race (200 pts)</option>
+            <option value="last_pin_standing">Last Pin Standing</option>
+          </select>
         </div>
 
         <div className="switch-row">
@@ -270,6 +382,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             value={state.config.turnTimerSeconds}
             onChange={(e) => onUpdateConfig({ turnTimerSeconds: Number(e.target.value) })}
           >
+            <option value={10}>10s (Blitz)</option>
             <option value={15}>15s (Fast)</option>
             <option value={30}>30s (Classic)</option>
             <option value={45}>45s</option>
@@ -371,6 +484,43 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             onChange={(e) => onUpdateConfig({ autoMoveSingleOption: e.target.checked })}
           />
         </label>
+
+        {/* Chaos Mechanics Toggles (Host can customize any toggle -> switches mode to custom) */}
+        <details style={{ marginTop: 4 }} open={state.config.mode !== 'classic'}>
+          <summary style={{ cursor: 'pointer', fontWeight: 800, fontSize: '0.88rem', color: 'var(--accent)', padding: '6px 0' }}>
+            ⚡ Chaos Mechanics Toggles ({state.config.mode === 'classic' ? 'Expand to customize' : 'Active in this mode'})
+          </summary>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+            {(
+              [
+                ['pinClassesEnabled', 'Pin Classes (Bishop/Sniper/Ninja/Tank)', 'Each pin has an active ability with cooldown & uses'],
+                ['snipeEnabled', 'Bishop & Sniper Snipes', 'Long-range diagonal or straight-line snipes off-track'],
+                ['alliancesEnabled', 'Alliances & Betrayals', '4-turn truces; breaking one deducts points & adds bounty'],
+                ['bountiesEnabled', 'Leader Bounties', 'Bonus points for knocking out marked high-streak players'],
+                ['tradeEnabled', 'Card & Point Trading', 'Send live power-up and point swaps mid-match'],
+                ['pleadEnabled', 'Mercy Pleas', 'Plead for 1-round immunity; sparing grants mercy points'],
+                ['chaosTilesEnabled', 'Chaos Board Tiles (⚡💣🎁)', 'Speed boosts, bombs (-5 steps), and free loot tiles'],
+                ['stormEnabled', 'Storm Strikes', 'Warned lightning strikes every 5 turns push pins back'],
+                ['portalsEnabled', 'Warp Portals (🌀)', 'Paired portals teleport pins across opposite sides'],
+                ['catchUpLootEnabled', 'Catch-Up Care Packages', 'Trailing players receive fair bonus cards'],
+                ['shortTrackEnabled', 'Short Track (Speed Chaos)', 'Half-length outer ring turning home at step 24'],
+              ] as Array<[keyof RoomConfig, string, string]>
+            ).map(([key, title, desc]) => (
+              <label key={key} className="switch-row" style={{ cursor: isHost ? 'pointer' : 'default' }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>{title}</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{desc}</div>
+                </div>
+                <input
+                  type="checkbox"
+                  disabled={!isHost}
+                  checked={Boolean(state.config[key])}
+                  onChange={(e) => onUpdateConfig({ mode: 'custom', [key]: e.target.checked })}
+                />
+              </label>
+            ))}
+          </div>
+        </details>
 
         <label className="switch-row" style={{ cursor: isHost ? 'pointer' : 'default' }}>
           <div>

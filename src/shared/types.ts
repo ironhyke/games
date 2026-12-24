@@ -4,6 +4,20 @@ export const COLORS: readonly Color[] = ['red', 'green', 'yellow', 'blue'] as co
 
 export type PowerUpType = 'shield' | 'double_step';
 
+export type GameModeId =
+  | 'classic'
+  | 'classic_plus'
+  | 'total_chaos'
+  | 'betrayal'
+  | 'speed_chaos'
+  | 'custom';
+
+export type WinCondition = 'classic' | 'points' | 'last_pin_standing';
+
+export type PinClass = 'standard' | 'bishop' | 'sniper' | 'ninja' | 'tank';
+
+export type ChaosTileType = 'boost' | 'bomb' | 'loot';
+
 export interface Coord {
   row: number; // 0..14 (can be fractional for center home triangles or yard slots)
   col: number; // 0..14
@@ -21,6 +35,10 @@ export interface TokenState {
   progress: number;
   /** Turn counter value until which this token has a shield (exclusive at start of owner's next turn) */
   shieldedUntilTurn: number | null;
+  pinClass: PinClass;
+  abilityUsesLeft: number;
+  abilityCooldownUntilTurn: number;
+  eliminated: boolean;
 }
 
 export interface PlayerStats {
@@ -34,6 +52,14 @@ export interface PlayerStats {
   powerUpsUsed: number;
   consecutiveSixesForfeits: number;
   skippedTurns: number;
+  points: number;
+  snipes: number;
+  betrayals: number;
+  merciesGranted: number;
+  bombsHit: number;
+  portalsUsed: number;
+  bountiesClaimed: number;
+  catchUpLootReceived: number;
 }
 
 export interface PlayerState {
@@ -48,12 +74,16 @@ export interface PlayerState {
   disconnectedAt: number | null;
   removed: boolean;
   tokens: TokenState[];
+  pinClasses: [PinClass, PinClass, PinClass, PinClass];
   powerUps: PowerUpType[];
   stats: PlayerStats;
   finishRank: number | null;
+  bounty: number;
 }
 
 export interface RoomConfig {
+  mode: GameModeId;
+  winCondition: WinCondition;
   turnTimerSeconds: number;
   blockRule: boolean;
   bonusRollOnCaptureOrHome: boolean;
@@ -64,6 +94,17 @@ export interface RoomConfig {
   memesEnabled: boolean;
   memeOnFirstHome: boolean;
   memeShowLoserReaction: boolean;
+  shortTrackEnabled: boolean;
+  pinClassesEnabled: boolean;
+  snipeEnabled: boolean;
+  alliancesEnabled: boolean;
+  tradeEnabled: boolean;
+  pleadEnabled: boolean;
+  bountiesEnabled: boolean;
+  chaosTilesEnabled: boolean;
+  stormEnabled: boolean;
+  portalsEnabled: boolean;
+  catchUpLootEnabled: boolean;
 }
 
 export interface UploadedMeme {
@@ -83,10 +124,88 @@ export interface BoardOrb {
   respawnAtTurn: number | null;
 }
 
+export interface ChaosTileState {
+  trackIndex: number;
+  type: ChaosTileType;
+}
+
+export interface AllianceRecord {
+  id: string;
+  players: [string, string];
+  expiresAtTurn: number;
+}
+
+export interface AllianceOffer {
+  id: string;
+  fromPlayerId: string;
+  toPlayerId: string;
+  createdAt: number;
+}
+
+export interface TradeOffer {
+  id: string;
+  fromPlayerId: string;
+  toPlayerId: string;
+  offerPowerUp: PowerUpType | null;
+  offerPoints: number;
+  requestPowerUp: PowerUpType | null;
+  requestPoints: number;
+  createdAt: number;
+}
+
+export interface PleaRequest {
+  id: string;
+  fromPlayerId: string;
+  toPlayerId: string;
+  message: string;
+  offerPoints: number;
+  createdAt: number;
+}
+
+export interface ChaosEffectEvent {
+  id: string;
+  type:
+    | 'snipe_laser'
+    | 'bishop_snipe'
+    | 'explosion'
+    | 'portal'
+    | 'ninja_smoke'
+    | 'tank_armor'
+    | 'storm_strike'
+    | 'betrayal'
+    | 'mercy'
+    | 'trade';
+  fromCoord?: Coord;
+  toCoord?: Coord;
+  color?: Color;
+  title: string;
+  subtitle?: string;
+  timestamp: number;
+}
+
+export interface HighlightMoment {
+  id: string;
+  title: string;
+  description: string;
+  score: number;
+  effect?: ChaosEffectEvent;
+  timestamp: number;
+}
+
 export interface GameLogEntry {
   id: string;
   timestamp: number;
-  type: 'roll' | 'move' | 'capture' | 'home' | 'forfeit' | 'skip' | 'powerup' | 'system' | 'win';
+  type:
+    | 'roll'
+    | 'move'
+    | 'capture'
+    | 'home'
+    | 'forfeit'
+    | 'skip'
+    | 'powerup'
+    | 'system'
+    | 'win'
+    | 'chaos';
   color?: Color;
   playerName?: string;
   message: string;
@@ -130,6 +249,15 @@ export interface GameState {
   turnStartedAt: number | null;
   turnDeadlineAt: number | null;
   orbs: BoardOrb[];
+  chaosTiles: ChaosTileState[];
+  stormWarnings: number[];
+  stormStrikes: number[];
+  alliances: AllianceRecord[];
+  allianceOffers: AllianceOffer[];
+  tradeOffers: TradeOffer[];
+  pleaRequests: PleaRequest[];
+  lastChaosEffect: ChaosEffectEvent | null;
+  bestMoment: HighlightMoment | null;
   rankings: Color[];
   logs: GameLogEntry[];
   legalMoves: LegalMove[];
@@ -180,7 +308,24 @@ export const AVATAR_OPTIONS = [
 
 export const ALLOWED_EMOJIS = ['😂', '😡', '🔥', '👏', '🎉', '😭', '🎲', '💀'] as const;
 
+export const PIN_CLASSES: readonly PinClass[] = [
+  'standard',
+  'bishop',
+  'sniper',
+  'ninja',
+  'tank',
+] as const;
+
+export const DEFAULT_PIN_LOADOUT: [PinClass, PinClass, PinClass, PinClass] = [
+  'standard',
+  'bishop',
+  'sniper',
+  'ninja',
+];
+
 export const DEFAULT_ROOM_CONFIG: RoomConfig = {
+  mode: 'classic',
+  winCondition: 'classic',
   turnTimerSeconds: 30,
   blockRule: false,
   bonusRollOnCaptureOrHome: true,
@@ -191,4 +336,15 @@ export const DEFAULT_ROOM_CONFIG: RoomConfig = {
   memesEnabled: true,
   memeOnFirstHome: false,
   memeShowLoserReaction: true,
+  shortTrackEnabled: false,
+  pinClassesEnabled: false,
+  snipeEnabled: false,
+  alliancesEnabled: false,
+  tradeEnabled: false,
+  pleadEnabled: false,
+  bountiesEnabled: false,
+  chaosTilesEnabled: false,
+  stormEnabled: false,
+  portalsEnabled: false,
+  catchUpLootEnabled: false,
 };

@@ -9,6 +9,7 @@ import {
   EventsConfig,
   GameState,
   GameWonEventPayload,
+  PinClass,
   PowerUpType,
   RoomConfig,
 } from './shared/index.js';
@@ -407,6 +408,9 @@ export default function App() {
             myPlayerId={myPlayerId}
             error={error}
             onSelectColor={(color: Color | null) => runAction('lobby:selectColor', { color })}
+            onSelectPinClasses={(classes: PinClass[]) =>
+              runAction('lobby:selectPinClasses', { classes })
+            }
             onToggleReady={() => runAction('lobby:ready', {})}
             onUpdateConfig={(patch: Partial<RoomConfig>) => runAction('lobby:updateConfig', patch)}
             onUploadMeme={(title: string, dataUrl: string) =>
@@ -423,12 +427,44 @@ export default function App() {
             state={gameState}
             myPlayerId={myPlayerId}
             boardTheme={boardTheme}
+            reducedEffects={prefs.reducedEffects}
             chatMessages={chatMessages}
             reactions={reactions}
             error={error}
             onRollDice={() => runAction('game:roll', {})}
             onMoveToken={(tokenId: number) => runAction('game:move', { tokenId })}
             onUsePowerUp={(powerUp: PowerUpType) => runAction('game:powerup', { powerUp })}
+            onUsePinAbility={(tokenId: number, targetColor?: Color, targetTokenId?: number) =>
+              runAction('chaos:ability', { tokenId, targetColor, targetTokenId })
+            }
+            onProposeAlliance={(targetPlayerId: string) =>
+              runAction('chaos:alliancePropose', { targetPlayerId })
+            }
+            onRespondAlliance={(offerId: string, accept: boolean) =>
+              runAction('chaos:allianceRespond', { offerId, accept })
+            }
+            onOfferTrade={(
+              targetPlayerId: string,
+              offerPowerUp: PowerUpType | null,
+              requestPowerUp: PowerUpType | null,
+              offerPoints: number,
+            ) =>
+              runAction('chaos:tradeOffer', {
+                targetPlayerId,
+                offerPowerUp,
+                requestPowerUp,
+                offerPoints,
+              })
+            }
+            onRespondTrade={(tradeId: string, accept: boolean) =>
+              runAction('chaos:tradeRespond', { tradeId, accept })
+            }
+            onSendPlea={(targetPlayerId: string, message: string) =>
+              runAction('chaos:pleaSend', { targetPlayerId, message })
+            }
+            onRespondPlea={(pleaId: string, grantMercy: boolean) =>
+              runAction('chaos:pleaRespond', { pleaId, grantMercy })
+            }
             onSendChat={(text: string) => runAction('chat:send', { text })}
             onSendEmoji={(emoji: string) => runAction('emoji:send', { emoji })}
             onRemovePlayer={(targetPlayerId: string) =>

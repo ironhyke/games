@@ -2,11 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   COLORS,
   Color,
+  DEFAULT_CHAOS_CONFIG,
   GameState,
   HOME_COLUMN_COORDS,
   MAIN_TRACK_COORDS,
+  PinClass,
   STAR_TRACK_INDICES,
   START_TRACK_INDEX,
+  SnipeTarget,
   getTokenCoord,
   isTokenShielded,
   progressToTrackIndex,
@@ -18,6 +21,9 @@ interface LudoBoardProps {
   state: GameState;
   myPlayerId: string | null;
   boardTheme: BoardTheme;
+  snipeTargets?: SnipeTarget[];
+  onSnipeTarget?: (color: Color, tokenId: number) => void;
+  reducedEffects?: boolean;
   onMoveToken: (tokenId: number) => void;
   onHopStep?: (stepIdx: number) => void;
   onMoveAnimationDone?: (moveId: string) => void;
@@ -67,6 +73,9 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
   state,
   myPlayerId,
   boardTheme,
+  snipeTargets = [],
+  onSnipeTarget,
+  reducedEffects = false,
   onMoveToken,
   onHopStep,
   onMoveAnimationDone,
@@ -82,7 +91,20 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     Array<{ color: Color; tokenId: number; progress: number }>
   >([]);
   const [bonkEffects, setBonkEffects] = useState<Array<{ id: string; xPct: number; yPct: number }>>([]);
+  const [activeFx, setActiveFx] = useState(state.lastChaosEffect);
   const lastProcessedMoveId = useRef<string | null>(null);
+  const lastProcessedFxId = useRef<string | null>(null);
+
+  useEffect(() => {
+    const fx = state.lastChaosEffect;
+    if (!fx || fx.id === lastProcessedFxId.current) return;
+    lastProcessedFxId.current = fx.id;
+    setActiveFx(fx);
+    const t = window.setTimeout(() => {
+      setActiveFx((curr) => (curr?.id === fx.id ? null : curr));
+    }, 1850);
+    return () => clearTimeout(t);
+  }, [state.lastChaosEffect]);
 
   const triggerVictimReturn = (
     captured: Array<{ color: Color; tokenId: number; progressLost: number }>,
@@ -219,6 +241,8 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       tokenId: number;
       progress: number;
       shielded: boolean;
+      pinClass: PinClass;
+      eliminated: boolean;
       coord: { row: number; col: number };
       isAnimating: boolean;
     }> = [];
@@ -231,17 +255,21 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         const returning = returningTokens.find(
           (r) => r.color === player.color && r.tokenId === token.id,
         );
-        const effectiveProgress = isAnim
-          ? animatingToken.progress
-          : returning
-            ? returning.progress
-            : token.progress;
+        const effectiveProgress = token.eliminated
+          ? -1
+          : isAnim
+            ? animatingToken.progress
+            : returning
+              ? returning.progress
+              : token.progress;
         rawTokens.push({
           playerId: player.id,
           color: player.color,
           tokenId: token.id,
           progress: effectiveProgress,
           shielded: isTokenShielded(token, state.turnCount),
+          pinClass: token.pinClass ?? 'standard',
+          eliminated: Boolean(token.eliminated),
           coord: getTokenCoord(player.color, token.id, effectiveProgress),
           isAnimating: isAnim || Boolean(returning),
         });
@@ -337,8 +365,15 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
     return map;
   }, []);
 
+  const shouldShake =
+    Boolean(activeFx) &&
+    !reducedEffects &&
+    (activeFx?.type === 'snipe_laser' ||
+      activeFx?.type === 'explosion' ||
+      activeFx?.type === 'storm_strike');
+
   return (
-    <div className={`board-frame theme-${boardTheme}`}>
+    <div className={`board-frame theme-${boardTheme} ${shouldShake ? 'chaos-shake' : ''}`}>
       <svg viewBox="0 0 15 15" className="ludo-svg" role="img" aria-label="Ludo game board">
         <defs>
           <filter id="tokenShadow" x="-40%" y="-40%" width="180%" height="180%">
@@ -542,6 +577,105 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
             </g>
           </g>
 
+          {/* Portals */}
+          {state.config.portalsEnabled &&
+            DEFAULT_CHAOS_CONFIG.portals.map((pair, pIdx) =>
+              pair.map((trackIdx) => {
+                const coord = MAIN_TRACK_COORDS[trackIdx];
+                const ringColor = pIdx === 0 ? '#06b6d4' : '#d946ef';
+                return (
+                  <g
+                    key={`portal-${pIdx}-${trackIdx}`}
+                    transform={`translate(${coord.col + 0.5}, ${coord.row + 0.5}) rotate(${-rotationDeg})`}
+                    style={{ pointerEvents: 'none' }}
+                  >
+                    <circle cx={0} cy={0} r={0.41} fill={`${ringColor}28`} stroke={ringColor} strokeWidth={0.07} strokeDasharray="0.16 0.08" />
+                    <text x={0} y={0.14} textAnchor="middle" fontSize={0.4}>
+                      🌀
+                    </text>
+                  </g>
+                );
+              }),
+            )}
+
+          {/* Chaos Tiles (Boost ⚡ / Bomb 💣 / Loot 🎁) */}
+          {state.config.chaosTilesEnabled &&
+            state.chaosTiles.map((tile) => {
+              const coord = MAIN_TRACK_COORDS[tile.trackIndex];
+              const fill =
+                tile.type === 'boost'
+                  ? 'rgba(16, 185, 129, 0.24)'
+                  : tile.type === 'bomb'
+                    ? 'rgba(239, 68, 68, 0.26)'
+                    : 'rgba(245, 158, 11, 0.24)';
+              const icon = tile.type === 'boost' ? '⚡' : tile.type === 'bomb' ? '💣' : '🎁';
+              return (
+                <g
+                  key={`ctile-${tile.trackIndex}`}
+                  transform={`translate(${coord.col + 0.5}, ${coord.row + 0.5}) rotate(${-rotationDeg})`}
+                  style={{ pointerEvents: 'none' }}
+                >
+                  <rect x={-0.42} y={-0.42} width={0.84} height={0.84} rx={0.14} fill={fill} />
+                  <text x={0} y={0.15} textAnchor="middle" fontSize={0.44}>
+                    {icon}
+                  </text>
+                </g>
+              );
+            })}
+
+          {/* Storm Warnings & Active Strikes */}
+          {state.config.stormEnabled &&
+            state.stormWarnings.map((trackIdx) => {
+              const coord = MAIN_TRACK_COORDS[trackIdx];
+              return (
+                <g
+                  key={`swarn-${trackIdx}`}
+                  transform={`translate(${coord.col + 0.5}, ${coord.row + 0.5}) rotate(${-rotationDeg})`}
+                  style={{ pointerEvents: 'none' }}
+                >
+                  <rect
+                    x={-0.46}
+                    y={-0.46}
+                    width={0.92}
+                    height={0.92}
+                    rx={0.12}
+                    fill="rgba(234, 179, 8, 0.25)"
+                    stroke="#eab308"
+                    strokeWidth={0.07}
+                    strokeDasharray="0.14 0.08"
+                  />
+                  <text x={0.28} y={-0.22} textAnchor="middle" fontSize={0.28}>
+                    ⚠️
+                  </text>
+                </g>
+              );
+            })}
+          {state.config.stormEnabled &&
+            state.stormStrikes.map((trackIdx) => {
+              const coord = MAIN_TRACK_COORDS[trackIdx];
+              return (
+                <g
+                  key={`sstrike-${trackIdx}`}
+                  transform={`translate(${coord.col + 0.5}, ${coord.row + 0.5}) rotate(${-rotationDeg})`}
+                  style={{ pointerEvents: 'none' }}
+                >
+                  <rect
+                    x={-0.46}
+                    y={-0.46}
+                    width={0.92}
+                    height={0.92}
+                    rx={0.12}
+                    fill="rgba(168, 85, 247, 0.42)"
+                    stroke="#c084fc"
+                    strokeWidth={0.08}
+                  />
+                  <text x={0} y={0.16} textAnchor="middle" fontSize={0.46}>
+                    🌩️
+                  </text>
+                </g>
+              );
+            })}
+
           {/* Mystery Power-up Orbs */}
           {state.config.powerUpsEnabled &&
             state.orbs
@@ -602,20 +736,36 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
             const palette = COLOR_PALETTE[token.color];
             const isFinished = token.progress === 56;
             const pinScale = isFinished ? token.scale * 0.68 : token.scale;
+            const isSnipeTarget = snipeTargets.some(
+              (s) => s.color === token.color && s.tokenId === token.tokenId,
+            );
+            const canInteract = !token.eliminated && (token.isLegal || isSnipeTarget);
             return (
               <g
                 key={`tok-${token.color}-${token.tokenId}`}
-                className={`token-group ${token.isLegal ? 'clickable' : ''}`}
+                className={`token-group ${canInteract ? 'clickable' : ''}`}
+                opacity={token.eliminated ? 0.28 : 1}
                 transform={`translate(${token.cx}, ${token.cy}) rotate(${-rotationDeg}) scale(${pinScale})`}
                 onClick={() => {
-                  if (token.isLegal) {
+                  if (token.eliminated) return;
+                  if (isSnipeTarget && onSnipeTarget) {
+                    onSnipeTarget(token.color, token.tokenId);
+                  } else if (token.isLegal) {
                     onMoveToken(token.tokenId);
                   }
                 }}
               >
                 {/* Generous touch target covering ground ring + pin head */}
-                {token.isLegal && (
+                {canInteract && (
                   <ellipse cx={0} cy={-0.14} rx={0.5} ry={0.65} fill="transparent" />
+                )}
+
+                {/* Snipe Target Crosshair */}
+                {isSnipeTarget && (
+                  <g style={{ pointerEvents: 'none' }}>
+                    <circle cx={0} cy={-0.34} r={0.54} fill="rgba(239, 68, 68, 0.2)" stroke="#ef4444" strokeWidth={0.09} strokeDasharray="0.16 0.08" />
+                    <text x={0.34} y={-0.62} textAnchor="middle" fontSize={0.32}>🎯</text>
+                  </g>
                 )}
 
                 {/* Ground anchor ring matching reference screenshot */}
@@ -708,6 +858,24 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
                   </text>
                 </g>
 
+                {/* Class badge if Pin Classes active */}
+                {state.config.pinClassesEnabled && token.pinClass !== 'standard' && !token.eliminated && (
+                  <text
+                    x={-0.34}
+                    y={-0.55}
+                    textAnchor="middle"
+                    fontSize={0.28}
+                    style={{ pointerEvents: 'none' }}
+                  >
+                    {DEFAULT_CHAOS_CONFIG.classes[token.pinClass].emoji}
+                  </text>
+                )}
+                {token.eliminated && (
+                  <text x={0} y={-0.25} textAnchor="middle" fontSize={0.42} style={{ pointerEvents: 'none' }}>
+                    💀
+                  </text>
+                )}
+
                 {/* Block badge if 2+ tokens form a block */}
                 {token.blockCount >= 2 && (
                   <g transform="translate(0.28, -0.58)">
@@ -727,8 +895,51 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
               </g>
             );
           })}
+
+          {/* Laser / Snipe FX Beam inside rotated SVG coordinates */}
+          {activeFx && activeFx.fromCoord && activeFx.toCoord && (
+            <g style={{ pointerEvents: 'none' }}>
+              <line
+                x1={activeFx.fromCoord.col + 0.5}
+                y1={activeFx.fromCoord.row + 0.5}
+                x2={activeFx.toCoord.col + 0.5}
+                y2={activeFx.toCoord.row + 0.5}
+                stroke={activeFx.type === 'bishop_snipe' ? '#a855f7' : '#ef4444'}
+                strokeWidth={0.22}
+                strokeLinecap="round"
+                opacity={0.9}
+              />
+              <line
+                x1={activeFx.fromCoord.col + 0.5}
+                y1={activeFx.fromCoord.row + 0.5}
+                x2={activeFx.toCoord.col + 0.5}
+                y2={activeFx.toCoord.row + 0.5}
+                stroke="#ffffff"
+                strokeWidth={0.07}
+                strokeLinecap="round"
+              />
+              <circle
+                cx={activeFx.toCoord.col + 0.5}
+                cy={activeFx.toCoord.row + 0.5}
+                r={0.55}
+                fill="none"
+                stroke="#f59e0b"
+                strokeWidth={0.1}
+              />
+            </g>
+          )}
         </g>
       </svg>
+
+      {/* Chaos Event Toast */}
+      {activeFx && (
+        <div key={activeFx.id} className="chaos-banner-toast">
+          <div style={{ fontWeight: 900, fontSize: '0.96rem' }}>{activeFx.title}</div>
+          {activeFx.subtitle && (
+            <div style={{ fontSize: '0.76rem', color: '#e2e8f0', marginTop: 2 }}>{activeFx.subtitle}</div>
+          )}
+        </div>
+      )}
 
       {/* Capture Bonk Floating Popups */}
       {bonkEffects.map((b) => (

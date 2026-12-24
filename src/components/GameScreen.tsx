@@ -4,15 +4,20 @@ import {
   ALLOWED_EMOJIS,
   ChatMessage,
   Color,
+  DEFAULT_CHAOS_CONFIG,
   EmojiReaction,
   GameState,
   PowerUpType,
+  areAllied,
   computePlayerTitles,
+  getSnipeTargets,
 } from '../shared/index.js';
 import {
   Clock,
+  Crosshair,
   Crown,
   Flame,
+  Handshake,
   LogOut,
   MessageCircle,
   ScrollText,
@@ -20,6 +25,7 @@ import {
   Shield,
   Sparkles,
   UserX,
+  Volume2,
   Zap,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
@@ -31,12 +37,25 @@ interface GameScreenProps {
   state: GameState;
   myPlayerId: string;
   boardTheme: BoardTheme;
+  reducedEffects?: boolean;
   chatMessages: ChatMessage[];
   reactions: EmojiReaction[];
   error: string | null;
   onRollDice: () => void;
   onMoveToken: (tokenId: number) => void;
   onUsePowerUp: (powerUp: PowerUpType) => void;
+  onUsePinAbility: (tokenId: number, targetColor?: Color, targetTokenId?: number) => void;
+  onProposeAlliance: (targetPlayerId: string) => void;
+  onRespondAlliance: (offerId: string, accept: boolean) => void;
+  onOfferTrade: (
+    targetPlayerId: string,
+    offerPowerUp: PowerUpType | null,
+    requestPowerUp: PowerUpType | null,
+    offerPoints: number,
+  ) => void;
+  onRespondTrade: (tradeId: string, accept: boolean) => void;
+  onSendPlea: (targetPlayerId: string, message: string) => void;
+  onRespondPlea: (pleaId: string, grantMercy: boolean) => void;
   onSendChat: (text: string) => void;
   onSendEmoji: (emoji: string) => void;
   onRemovePlayer: (playerId: string) => void;
@@ -55,12 +74,20 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   state,
   myPlayerId,
   boardTheme,
+  reducedEffects = false,
   chatMessages,
   reactions,
   error,
   onRollDice,
   onMoveToken,
   onUsePowerUp,
+  onUsePinAbility,
+  onProposeAlliance,
+  onRespondAlliance,
+  onOfferTrade,
+  onRespondTrade,
+  onSendPlea,
+  onRespondPlea,
   onSendChat,
   onSendEmoji,
   onRemovePlayer,
@@ -70,10 +97,17 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const [rollingDice, setRollingDice] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [chatText, setChatText] = useState('');
-  const [activeTab, setActiveTab] = useState<'log' | 'chat' | 'audit'>('log');
+  const [activeTab, setActiveTab] = useState<'log' | 'chat' | 'audit' | 'chaos'>('log');
+  const [targetingTokenId, setTargetingTokenId] = useState<number | null>(null);
+  const [diplomacyTargetId, setDiplomacyTargetId] = useState<string>('');
+  const [tradeOfferCard, setTradeOfferCard] = useState<PowerUpType | ''>('');
+  const [tradeRequestCard, setTradeRequestCard] = useState<PowerUpType | ''>('');
+  const [tradePoints, setTradePoints] = useState<number>(15);
+  const [pleaText, setPleaText] = useState('Please spare my pin! 🙏');
   const prevLogLen = useRef(0);
   const prevWinCount = useRef(0);
   const prevRollId = useRef<string | null>(null);
+  const prevFxId = useRef<string | null>(null);
 
   const me = state.players.find((p) => p.id === myPlayerId);
   const isHost = Boolean(me?.isHost);
@@ -84,6 +118,29 @@ export const GameScreen: React.FC<GameScreenProps> = ({
   const displayedDiceValue = state.currentRoll ?? state.lastRoll?.roll ?? null;
 
   const liveTitles = useMemo(() => computePlayerTitles(state.players), [state.players]);
+
+  const snipeTargets = useMemo(() => {
+    if (!isMyTurn || targetingTokenId === null || !me) return [];
+    return getSnipeTargets(state, me, targetingTokenId);
+  }, [isMyTurn, targetingTokenId, me, state]);
+
+  useEffect(() => {
+    if (!isMyTurn) setTargetingTokenId(null);
+  }, [isMyTurn, state.turnCount]);
+
+  // Play Chaos FX sounds on new chaos effect
+  useEffect(() => {
+    const fx = state.lastChaosEffect;
+    if (!fx || fx.id === prevFxId.current) return;
+    prevFxId.current = fx.id;
+    if (fx.type === 'snipe_laser') soundEngine.playSnipeLaser();
+    else if (fx.type === 'bishop_snipe') soundEngine.playBishopSnipe();
+    else if (fx.type === 'portal') soundEngine.playPortalWarp();
+    else if (fx.type === 'ninja_smoke') soundEngine.playNinjaSmoke();
+    else if (fx.type === 'explosion' || fx.type === 'storm_strike') soundEngine.playExplosion();
+    else if (fx.type === 'betrayal') soundEngine.playBetrayalSting();
+    else if (fx.type === 'mercy' || fx.type === 'tank_armor') soundEngine.playPowerUp();
+  }, [state.lastChaosEffect]);
 
   // Animate dice whenever ANY player in the room rolls
   useEffect(() => {
@@ -279,12 +336,26 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
                     💥 {p.stats.captures} • 🎲6: {p.stats.sixes}/{p.stats.rolls}
+                    {(state.config.mode !== 'classic' || state.config.winCondition === 'points') &&
+                      ` • 🪙 ${p.stats.points}`}
                   </span>
-                  {myTitles[0] && p.stats.rolls >= 3 && (
-                    <span className="badge" style={{ background: 'var(--bg-pill)', color: 'var(--accent)', fontSize: '0.68rem' }}>
-                      {myTitles[0]}
-                    </span>
-                  )}
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                    {state.config.bountiesEnabled && p.bounty > 0 && (
+                      <span className="badge" style={{ background: 'var(--red-soft)', color: 'var(--red-main)', fontSize: '0.66rem' }}>
+                        🎯 +{p.bounty} Bounty
+                      </span>
+                    )}
+                    {me && p.id !== myPlayerId && areAllied(state, myPlayerId, p.id) && (
+                      <span className="badge" style={{ background: 'var(--green-soft)', color: 'var(--green-dark)', fontSize: '0.66rem' }}>
+                        🤝 Ally
+                      </span>
+                    )}
+                    {myTitles[0] && p.stats.rolls >= 3 && (
+                      <span className="badge" style={{ background: 'var(--bg-pill)', color: 'var(--accent)', fontSize: '0.68rem' }}>
+                        {myTitles[0]}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {p.powerUps.length > 0 && (
@@ -346,7 +417,11 @@ export const GameScreen: React.FC<GameScreenProps> = ({
                   style={{ background: accent }}
                 />
                 <span style={{ fontSize: '0.7rem', fontWeight: 800 }}>
-                  {p.finishRank ? `#${p.finishRank}` : `${homeCount}/4`}
+                  {p.finishRank
+                    ? `#${p.finishRank}`
+                    : state.config.winCondition === 'points'
+                      ? `${p.stats.points}p`
+                      : `${homeCount}/4`}
                 </span>
               </div>
             );
@@ -400,6 +475,14 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             state={state}
             myPlayerId={myPlayerId}
             boardTheme={boardTheme}
+            snipeTargets={snipeTargets}
+            onSnipeTarget={(targetColor, targetTokenId) => {
+              if (targetingTokenId !== null) {
+                onUsePinAbility(targetingTokenId, targetColor, targetTokenId);
+                setTargetingTokenId(null);
+              }
+            }}
+            reducedEffects={reducedEffects}
             onMoveToken={onMoveToken}
             onHopStep={handleHopStep}
             onMoveAnimationDone={handleMoveAnimDone}
@@ -506,6 +589,146 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </div>
           )}
 
+          {/* Pin Class Abilities Bar (Bishop / Sniper / Ninja / Tank) */}
+          {state.config.pinClassesEnabled && isMyTurn && me && !me.isSpectator && (
+            <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {me.tokens.map((tok) => {
+                  if (tok.eliminated || tok.pinClass === 'standard') return null;
+                  const info = DEFAULT_CHAOS_CONFIG.classes[tok.pinClass];
+                  const cdLeft = Math.max(0, tok.abilityCooldownUntilTurn - state.turnCount);
+                  const isSnipeClass = tok.pinClass === 'bishop' || tok.pinClass === 'sniper';
+                  const targetsNow = isSnipeClass ? getSnipeTargets(state, me, tok.id) : [];
+                  const onTrack = tok.progress >= 0 && tok.progress <= 50;
+                  const canTrigger =
+                    tok.abilityUsesLeft > 0 &&
+                    cdLeft === 0 &&
+                    onTrack &&
+                    (!isSnipeClass || targetsNow.length > 0);
+                  const isTargeting = targetingTokenId === tok.id;
+
+                  return (
+                    <button
+                      key={`ab-${tok.id}`}
+                      type="button"
+                      disabled={!canTrigger && !isTargeting}
+                      className={`btn ${isTargeting ? 'btn-danger' : 'btn-secondary'}`}
+                      style={{ padding: '7px 10px', fontSize: '0.78rem' }}
+                      onClick={() => {
+                        if (isSnipeClass) {
+                          setTargetingTokenId(isTargeting ? null : tok.id);
+                        } else {
+                          onUsePinAbility(tok.id);
+                        }
+                      }}
+                    >
+                      <span>{info.emoji}</span>
+                      <span>
+                        #{tok.id + 1} {isTargeting ? 'Cancel Target' : info.abilityName}
+                      </span>
+                      <span style={{ opacity: 0.75, fontSize: '0.7rem' }}>
+                        ({tok.abilityUsesLeft} left{cdLeft > 0 ? ` • CD ${cdLeft}` : ''})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {targetingTokenId !== null && snipeTargets.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#ef4444', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <Crosshair size={13} /> Click a target pin on the board or tap:
+                  </span>
+                  {snipeTargets.map((tgt) => {
+                    const opp = state.players.find((p) => p.id === tgt.playerId);
+                    return (
+                      <button
+                        key={`stgt-${tgt.color}-${tgt.tokenId}`}
+                        type="button"
+                        className="btn btn-danger"
+                        style={{ padding: '5px 10px', fontSize: '0.75rem' }}
+                        onClick={() => {
+                          onUsePinAbility(targetingTokenId, tgt.color, tgt.tokenId);
+                          setTargetingTokenId(null);
+                        }}
+                      >
+                        🎯 {opp?.nickname ?? tgt.color} #{tgt.tokenId + 1} (-{tgt.progressLost} steps)
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Incoming Chaos Diplomacy Alerts (Alliances / Trades / Pleas) */}
+          {me && !me.isSpectator && (
+            <>
+              {state.allianceOffers
+                .filter((o) => o.toPlayerId === myPlayerId)
+                .map((offer) => {
+                  const from = state.players.find((p) => p.id === offer.fromPlayerId);
+                  return (
+                    <div key={offer.id} className="chaos-banner-alert" style={{ width: '100%' }}>
+                      <div style={{ fontSize: '0.8rem', fontWeight: 800 }}>
+                        🤝 {from?.avatar} {from?.nickname} proposes a 4-turn Truce!
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button type="button" className="btn btn-success" style={{ padding: '5px 10px', fontSize: '0.76rem' }} onClick={() => onRespondAlliance(offer.id, true)}>
+                          Accept Truce
+                        </button>
+                        <button type="button" className="btn btn-secondary" style={{ padding: '5px 10px', fontSize: '0.76rem' }} onClick={() => onRespondAlliance(offer.id, false)}>
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              {state.tradeOffers
+                .filter((t) => t.toPlayerId === myPlayerId)
+                .map((trade) => {
+                  const from = state.players.find((p) => p.id === trade.fromPlayerId);
+                  return (
+                    <div key={trade.id} className="chaos-banner-alert" style={{ width: '100%' }}>
+                      <div style={{ fontSize: '0.8rem', fontWeight: 800 }}>
+                        💱 {from?.avatar} {from?.nickname} offers{' '}
+                        {trade.offerPowerUp ?? ''}{trade.offerPoints > 0 ? ` +${trade.offerPoints} pts` : ''}{' '}
+                        for {trade.requestPowerUp ?? 'free'}
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button type="button" className="btn btn-success" style={{ padding: '5px 10px', fontSize: '0.76rem' }} onClick={() => onRespondTrade(trade.id, true)}>
+                          Accept Trade
+                        </button>
+                        <button type="button" className="btn btn-secondary" style={{ padding: '5px 10px', fontSize: '0.76rem' }} onClick={() => onRespondTrade(trade.id, false)}>
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              {state.pleaRequests
+                .filter((p) => p.toPlayerId === myPlayerId)
+                .map((plea) => {
+                  const from = state.players.find((p) => p.id === plea.fromPlayerId);
+                  return (
+                    <div key={plea.id} className="chaos-banner-alert" style={{ width: '100%' }}>
+                      <div style={{ fontSize: '0.8rem', fontWeight: 800 }}>
+                        🙏 {from?.avatar} {from?.nickname} pleads: &quot;{plea.message}&quot;
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button type="button" className="btn btn-success" style={{ padding: '5px 10px', fontSize: '0.76rem' }} onClick={() => onRespondPlea(plea.id, true)}>
+                          🕊️ Grant Mercy (+15 pts)
+                        </button>
+                        <button type="button" className="btn btn-danger" style={{ padding: '5px 10px', fontSize: '0.76rem' }} onClick={() => onRespondPlea(plea.id, false)}>
+                          😈 No Mercy
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+            </>
+          )}
+
           {/* Individual Piece Choice Bar when it's your turn to move */}
           {isMyTurn && state.turnPhase === 'waiting_for_move' && me && !me.isSpectator && (
             <div className="token-choice-bar">
@@ -599,10 +822,40 @@ export const GameScreen: React.FC<GameScreenProps> = ({
               </button>
             ))}
           </div>
+          {state.config.mode !== 'classic' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                <Volume2 size={13} /> Taunt Soundboard
+              </div>
+              <div className="taunt-row">
+                {(
+                  [
+                    ['airhorn', '🎺 Horn', '🔥'],
+                    ['laugh', '🤡 Haha', '😂'],
+                    ['violin', '🎻 Sad', '😭'],
+                    ['bonk', '💥 Bonk', '💀'],
+                  ] as const
+                ).map(([kind, label, emoji]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '5px 6px', fontSize: '0.72rem' }}
+                    onClick={() => {
+                      soundEngine.playTaunt(kind);
+                      onSendEmoji(emoji);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button
               type="button"
               className={`btn ${activeTab === 'log' ? 'btn-primary' : 'btn-secondary'}`}
@@ -611,13 +864,23 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             >
               <ScrollText size={14} /> Log ({state.logs.length})
             </button>
+            {(state.config.alliancesEnabled || state.config.tradeEnabled || state.config.pleadEnabled) && (
+              <button
+                type="button"
+                className={`btn ${activeTab === 'chaos' ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ flex: 1, padding: '8px 8px', fontSize: '0.8rem' }}
+                onClick={() => setActiveTab('chaos')}
+              >
+                <Handshake size={14} /> Chaos
+              </button>
+            )}
             <button
               type="button"
               className={`btn ${activeTab === 'audit' ? 'btn-primary' : 'btn-secondary'}`}
               style={{ flex: 1, padding: '8px 8px', fontSize: '0.8rem' }}
               onClick={() => setActiveTab('audit')}
             >
-              🎲 Dice Audit
+              🎲 Audit
             </button>
             <button
               type="button"
@@ -629,7 +892,132 @@ export const GameScreen: React.FC<GameScreenProps> = ({
             </button>
           </div>
 
-          {activeTab === 'log' ? (
+          {activeTab === 'chaos' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.8rem' }}>
+              {me?.isSpectator ? (
+                <div style={{ color: 'var(--text-secondary)' }}>Spectators cannot use diplomacy.</div>
+              ) : (
+                <>
+                  <div>
+                    <label style={{ fontWeight: 700, display: 'block', marginBottom: 4 }}>
+                      Target Player
+                    </label>
+                    <select
+                      className="input"
+                      style={{ padding: '7px 10px', fontSize: '0.84rem' }}
+                      value={diplomacyTargetId || activePlayers.find((p) => p.id !== myPlayerId)?.id || ''}
+                      onChange={(e) => setDiplomacyTargetId(e.target.value)}
+                    >
+                      {activePlayers
+                        .filter((p) => p.id !== myPlayerId)
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.avatar} {p.nickname} ({p.stats.points} pts)
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  {state.config.alliancesEnabled && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        const target =
+                          diplomacyTargetId || activePlayers.find((p) => p.id !== myPlayerId)?.id;
+                        if (target) onProposeAlliance(target);
+                      }}
+                    >
+                      <Handshake size={14} /> Propose 4-Turn Truce
+                    </button>
+                  )}
+
+                  {state.config.pleadEnabled && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                      <input
+                        className="input"
+                        style={{ padding: '6px 10px', fontSize: '0.82rem' }}
+                        value={pleaText}
+                        maxLength={120}
+                        onChange={(e) => setPleaText(e.target.value)}
+                        placeholder="Plea message..."
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          const target =
+                            diplomacyTargetId || activePlayers.find((p) => p.id !== myPlayerId)?.id;
+                          if (target) onSendPlea(target, pleaText);
+                        }}
+                      >
+                        🙏 Plead for Mercy
+                      </button>
+                    </div>
+                  )}
+
+                  {state.config.tradeEnabled && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, borderRadius: 10, background: 'var(--bg-card-alt)' }}>
+                      <div style={{ fontWeight: 800 }}>💱 Send Trade Offer</div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        <select
+                          className="input"
+                          style={{ padding: '5px 8px', fontSize: '0.78rem' }}
+                          value={tradeOfferCard}
+                          onChange={(e) => setTradeOfferCard(e.target.value as PowerUpType | '')}
+                        >
+                          <option value="">Offer: No Card</option>
+                          <option value="shield">Offer: 🛡️ Shield</option>
+                          <option value="double_step">Offer: ⚡ 2x Step</option>
+                        </select>
+                        <select
+                          className="input"
+                          style={{ padding: '5px 8px', fontSize: '0.78rem' }}
+                          value={tradeRequestCard}
+                          onChange={(e) => setTradeRequestCard(e.target.value as PowerUpType | '')}
+                        >
+                          <option value="">Want: No Card</option>
+                          <option value="shield">Want: 🛡️ Shield</option>
+                          <option value="double_step">Want: ⚡ 2x Step</option>
+                        </select>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <input
+                          type="number"
+                          min={0}
+                          max={200}
+                          className="input"
+                          style={{ padding: '5px 8px', fontSize: '0.8rem', width: 85 }}
+                          value={tradePoints}
+                          onChange={(e) => setTradePoints(Number(e.target.value))}
+                        />
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>pts</span>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ flex: 1, padding: '6px 8px', fontSize: '0.78rem' }}
+                          onClick={() => {
+                            const target =
+                              diplomacyTargetId || activePlayers.find((p) => p.id !== myPlayerId)?.id;
+                            if (target) {
+                              onOfferTrade(
+                                target,
+                                tradeOfferCard || null,
+                                tradeRequestCard || null,
+                                tradePoints,
+                              );
+                            }
+                          }}
+                        >
+                          Send Trade
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          ) : activeTab === 'log' ? (
             <div className="log-list">
               {[...state.logs].reverse().map((entry) => (
                 <div
