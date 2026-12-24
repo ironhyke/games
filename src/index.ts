@@ -8,12 +8,14 @@ import express from 'express';
 import { Server } from 'socket.io';
 import {
   ALLOWED_EMOJIS,
+  COLORS,
   CaptureEventPayload,
   ChatMessage,
   Color,
   EmojiReaction,
   GameWonEventPayload,
   MoveResult,
+  PinClass,
   PlayerState,
   PowerUpType,
   RoomConfig,
@@ -81,39 +83,68 @@ export function createLudoServer() {
       }
     }
 
-    // Emit presentational GAME_WON event on win (or first pin home if configured)
     const shouldEmitFirstHome =
       room.state.config.memeOnFirstHome &&
       moveResult.reachedHome &&
       mover.stats.tokensHome === 1 &&
       !moveResult.playerFinished;
 
-    if ((moveResult.playerFinished || shouldEmitFirstHome) && mover.color) {
+    const chaosFinished = room.state.phase === 'finished' && !moveResult.playerFinished;
+    if ((moveResult.playerFinished || shouldEmitFirstHome || chaosFinished) && mover.color) {
+      const winnerColor = chaosFinished ? room.state.rankings[0] : mover.color;
+      const winner =
+        room.state.players.find((p) => p.color === winnerColor && !p.isSpectator && !p.removed) ??
+        mover;
       const others = room.state.players
-        .filter((p) => !p.isSpectator && !p.removed && p.id !== mover.id)
-        .sort((a, b) => a.stats.tokensHome - b.stats.tokensHome);
+        .filter((p) => !p.isSpectator && !p.removed && p.id !== winner.id)
+        .sort((a, b) => a.stats.points - b.stats.points || a.stats.tokensHome - b.stats.tokensHome);
       const trailing = others[0] ?? null;
 
-      const wonEvent: GameWonEventPayload = {
-        eventId: `${moveResult.moveId}-won`,
-        playerId: mover.id,
-        color: mover.color,
-        nickname: mover.nickname,
-        finishRank: moveResult.finishRank ?? 1,
-        seed: crypto.randomInt(1, 2_147_483_647),
-        trigger: moveResult.playerFinished ? 'win' : 'first_home',
-        lastPlacePlayer: trailing
-          ? {
-              playerId: trailing.id,
-              color: trailing.color,
-              nickname: trailing.nickname,
-            }
-          : null,
-      };
-      io.to(roomCode).emit('GAME_WON', wonEvent);
+      if (winner.color) {
+        const wonEvent: GameWonEventPayload = {
+          eventId: `${moveResult.moveId}-won`,
+          playerId: winner.id,
+          color: winner.color,
+          nickname: winner.nickname,
+          finishRank: winner.finishRank ?? 1,
+          seed: crypto.randomInt(1, 2_147_483_647),
+          trigger: moveResult.playerFinished || chaosFinished ? 'win' : 'first_home',
+          lastPlacePlayer: trailing
+            ? {
+                playerId: trailing.id,
+                color: trailing.color,
+                nickname: trailing.nickname,
+              }
+            : null,
+        };
+        io.to(roomCode).emit('GAME_WON', wonEvent);
+      }
     }
 
     io.to(roomCode).emit('room:state', room.state);
+  };
+
+  const emitFinishIfEnded = (roomCode: string, room: RoomRecord, eventPrefix: string) => {
+    if (room.state.phase !== 'finished' || room.state.rankings.length === 0) return;
+    const winnerColor = room.state.rankings[0];
+    const winner = room.state.players.find((p) => p.color === winnerColor && !p.isSpectator && !p.removed);
+    if (!winner || !winner.color) return;
+    const others = room.state.players
+      .filter((p) => !p.isSpectator && !p.removed && p.id !== winner.id)
+      .sort((a, b) => a.stats.points - b.stats.points);
+    const trailing = others[0] ?? null;
+    io.to(roomCode).emit('GAME_WON', {
+      eventId: `${eventPrefix}-${Date.now()}`,
+      playerId: winner.id,
+      color: winner.color,
+      nickname: winner.nickname,
+      finishRank: 1,
+      seed: crypto.randomInt(1, 2_147_483_647),
+      trigger: 'win',
+      lastPlacePlayer: trailing
+        ? { playerId: trailing.id, color: trailing.color, nickname: trailing.nickname }
+        : null,
+    } satisfies GameWonEventPayload);
   };
 
   const roomManager = new RoomManager(
@@ -297,6 +328,19 @@ export function createLudoServer() {
       }
     });
 
+    socket.on('lobby:selectPinClasses', (payload: { classes?: PinClass[] }, cb?: (res: unknown) => void) => {
+      if (!checkActionLimit(cb)) return;
+      try {
+        const ctx = roomManager.getPlayerContextBySocket(socket.id);
+        if (!ctx) throw new Error('Not in a room');
+        roomManager.selectPinClasses(ctx.roomCode, ctx.player.id, payload?.classes ?? []);
+        io.to(ctx.roomCode).emit('room:state', ctx.room.state);
+        cb?.({ ok: true });
+      } catch (err) {
+        cb?.({ ok: false, error: err instanceof Error ? err.message : 'Failed to update loadout' });
+      }
+    });
+
     socket.on('game:start', (_payload: unknown, cb?: (res: unknown) => void) => {
       if (!checkActionLimit(cb)) return;
       try {
@@ -360,6 +404,194 @@ export function createLudoServer() {
         cb?.({ ok: false, error: err instanceof Error ? err.message : 'Cannot activate power-up' });
       }
     });
+
+    socket.on(
+      'chaos:ability',
+      (
+        payload: { tokenId?: number; targetColor?: Color; targetTokenId?: number },
+        cb?: (res: unknown) => void,
+      ) => {
+        if (!checkActionLimit(cb)) return;
+        try {
+          const ctx = roomManager.getPlayerContextBySocket(socket.id);
+          if (!ctx) throw new Error('Not in a room');
+          const tokenId = Number(payload?.tokenId);
+          const targetColor =
+            typeof payload?.targetColor === 'string' && COLORS.includes(payload.targetColor)
+              ? payload.targetColor
+              : undefined;
+          const targetTokenId =
+            payload?.targetTokenId !== undefined ? Number(payload.targetTokenId) : undefined;
+          const outcome = roomManager.usePinAbility(
+            ctx.roomCode,
+            ctx.player.id,
+            tokenId,
+            targetColor,
+            targetTokenId,
+          );
+          if (outcome.captured) {
+            const cap = outcome.captured;
+            const tierCfg = mapProgressToCaptureTier(cap.progressLost);
+            io.to(ctx.roomCode).emit('CAPTURE', {
+              eventId: outcome.effect.id,
+              attacker: {
+                playerId: cap.attackerPlayerId,
+                color: cap.attackerColor,
+                nickname: cap.attackerName,
+              },
+              victim: {
+                playerId: cap.victimPlayerId,
+                color: cap.victimColor,
+                nickname: cap.victimName,
+              },
+              pinId: cap.pinId,
+              progressLost: cap.progressLost,
+              fromTrackIndex: cap.fromTrackIndex,
+              tier: tierCfg.tier,
+            } satisfies CaptureEventPayload);
+          }
+          io.to(ctx.roomCode).emit('CHAOS_FX', outcome.effect);
+          emitFinishIfEnded(ctx.roomCode, ctx.room, outcome.effect.id);
+          io.to(ctx.roomCode).emit('room:state', ctx.room.state);
+          cb?.({ ok: true, outcome });
+        } catch (err) {
+          cb?.({ ok: false, error: err instanceof Error ? err.message : 'Ability failed' });
+        }
+      },
+    );
+
+    socket.on(
+      'chaos:alliancePropose',
+      (payload: { targetPlayerId?: string }, cb?: (res: unknown) => void) => {
+        if (!checkActionLimit(cb)) return;
+        try {
+          const ctx = roomManager.getPlayerContextBySocket(socket.id);
+          if (!ctx) throw new Error('Not in a room');
+          roomManager.proposeAlliance(ctx.roomCode, ctx.player.id, String(payload?.targetPlayerId ?? ''));
+          io.to(ctx.roomCode).emit('room:state', ctx.room.state);
+          cb?.({ ok: true });
+        } catch (err) {
+          cb?.({ ok: false, error: err instanceof Error ? err.message : 'Alliance request failed' });
+        }
+      },
+    );
+
+    socket.on(
+      'chaos:allianceRespond',
+      (payload: { offerId?: string; accept?: boolean }, cb?: (res: unknown) => void) => {
+        if (!checkActionLimit(cb)) return;
+        try {
+          const ctx = roomManager.getPlayerContextBySocket(socket.id);
+          if (!ctx) throw new Error('Not in a room');
+          roomManager.respondAlliance(
+            ctx.roomCode,
+            ctx.player.id,
+            String(payload?.offerId ?? ''),
+            Boolean(payload?.accept),
+          );
+          io.to(ctx.roomCode).emit('room:state', ctx.room.state);
+          cb?.({ ok: true });
+        } catch (err) {
+          cb?.({ ok: false, error: err instanceof Error ? err.message : 'Alliance response failed' });
+        }
+      },
+    );
+
+    socket.on(
+      'chaos:tradeOffer',
+      (
+        payload: {
+          targetPlayerId?: string;
+          offerPowerUp?: PowerUpType | null;
+          requestPowerUp?: PowerUpType | null;
+          offerPoints?: number;
+        },
+        cb?: (res: unknown) => void,
+      ) => {
+        if (!checkActionLimit(cb)) return;
+        try {
+          const ctx = roomManager.getPlayerContextBySocket(socket.id);
+          if (!ctx) throw new Error('Not in a room');
+          roomManager.offerTrade(
+            ctx.roomCode,
+            ctx.player.id,
+            String(payload?.targetPlayerId ?? ''),
+            payload?.offerPowerUp ?? null,
+            payload?.requestPowerUp ?? null,
+            Number(payload?.offerPoints ?? 0),
+          );
+          io.to(ctx.roomCode).emit('room:state', ctx.room.state);
+          cb?.({ ok: true });
+        } catch (err) {
+          cb?.({ ok: false, error: err instanceof Error ? err.message : 'Trade failed' });
+        }
+      },
+    );
+
+    socket.on(
+      'chaos:tradeRespond',
+      (payload: { tradeId?: string; accept?: boolean }, cb?: (res: unknown) => void) => {
+        if (!checkActionLimit(cb)) return;
+        try {
+          const ctx = roomManager.getPlayerContextBySocket(socket.id);
+          if (!ctx) throw new Error('Not in a room');
+          roomManager.respondTrade(
+            ctx.roomCode,
+            ctx.player.id,
+            String(payload?.tradeId ?? ''),
+            Boolean(payload?.accept),
+          );
+          emitFinishIfEnded(ctx.roomCode, ctx.room, 'trade-win');
+          io.to(ctx.roomCode).emit('room:state', ctx.room.state);
+          cb?.({ ok: true });
+        } catch (err) {
+          cb?.({ ok: false, error: err instanceof Error ? err.message : 'Trade response failed' });
+        }
+      },
+    );
+
+    socket.on(
+      'chaos:pleaSend',
+      (payload: { targetPlayerId?: string; message?: string }, cb?: (res: unknown) => void) => {
+        if (!checkActionLimit(cb)) return;
+        try {
+          const ctx = roomManager.getPlayerContextBySocket(socket.id);
+          if (!ctx) throw new Error('Not in a room');
+          roomManager.sendPlea(
+            ctx.roomCode,
+            ctx.player.id,
+            String(payload?.targetPlayerId ?? ''),
+            String(payload?.message ?? ''),
+          );
+          io.to(ctx.roomCode).emit('room:state', ctx.room.state);
+          cb?.({ ok: true });
+        } catch (err) {
+          cb?.({ ok: false, error: err instanceof Error ? err.message : 'Plea failed' });
+        }
+      },
+    );
+
+    socket.on(
+      'chaos:pleaRespond',
+      (payload: { pleaId?: string; grantMercy?: boolean }, cb?: (res: unknown) => void) => {
+        if (!checkActionLimit(cb)) return;
+        try {
+          const ctx = roomManager.getPlayerContextBySocket(socket.id);
+          if (!ctx) throw new Error('Not in a room');
+          roomManager.respondPlea(
+            ctx.roomCode,
+            ctx.player.id,
+            String(payload?.pleaId ?? ''),
+            Boolean(payload?.grantMercy),
+          );
+          emitFinishIfEnded(ctx.roomCode, ctx.room, 'plea-win');
+          io.to(ctx.roomCode).emit('room:state', ctx.room.state);
+          cb?.({ ok: true });
+        } catch (err) {
+          cb?.({ ok: false, error: err instanceof Error ? err.message : 'Plea response failed' });
+        }
+      },
+    );
 
     socket.on('room:removePlayer', (payload: { targetPlayerId?: string }, cb?: (res: unknown) => void) => {
       if (!checkActionLimit(cb)) return;
