@@ -33,9 +33,11 @@ function makePlayer(id: string, nickname: string, color: Color): PlayerState {
     disconnectedAt: null,
     removed: false,
     tokens: createTokensForColor(color),
+    pinClasses: ['standard', 'bishop', 'sniper', 'ninja'],
     powerUps: [],
     stats: createEmptyStats(),
     finishRank: null,
+    bounty: 0,
   };
 }
 

@@ -1,0 +1,182 @@
+{
+  "modes": {
+    "classic": {
+      "label": "Classic Ludo",
+      "description": "Pure classic Ludo rules with fair dice and zero chaos.",
+      "turnTimerSeconds": 30,
+      "winCondition": "classic",
+      "shortTrackEnabled": false,
+      "pinClassesEnabled": false,
+      "snipeEnabled": false,
+      "alliancesEnabled": false,
+      "tradeEnabled": false,
+      "pleadEnabled": false,
+      "bountiesEnabled": false,
+      "chaosTilesEnabled": false,
+      "stormEnabled": false,
+      "portalsEnabled": false,
+      "powerUpsEnabled": false,
+      "catchUpLootEnabled": false
+    },
+    "classic_plus": {
+      "label": "Classic Plus",
+      "description": "Light chaos: pin classes, power-ups, and chaos tiles.",
+      "turnTimerSeconds": 30,
+      "winCondition": "classic",
+      "shortTrackEnabled": false,
+      "pinClassesEnabled": true,
+      "snipeEnabled": true,
+      "alliancesEnabled": false,
+      "tradeEnabled": false,
+      "pleadEnabled": false,
+      "bountiesEnabled": false,
+      "chaosTilesEnabled": true,
+      "stormEnabled": false,
+      "portalsEnabled": false,
+      "powerUpsEnabled": true,
+      "catchUpLootEnabled": true
+    },
+    "total_chaos": {
+      "label": "Total Chaos",
+      "description": "Every mechanic ON: snipes, portals, storms, alliances, trades & bounties!",
+      "turnTimerSeconds": 30,
+      "winCondition": "classic",
+      "shortTrackEnabled": false,
+      "pinClassesEnabled": true,
+      "snipeEnabled": true,
+      "alliancesEnabled": true,
+      "tradeEnabled": true,
+      "pleadEnabled": true,
+      "bountiesEnabled": true,
+      "chaosTilesEnabled": true,
+      "stormEnabled": true,
+      "portalsEnabled": true,
+      "powerUpsEnabled": true,
+      "catchUpLootEnabled": true
+    },
+    "betrayal": {
+      "label": "Betrayal Mode",
+      "description": "Alliances, trades, mercy pleas, bounties, and backstabbing for points!",
+      "turnTimerSeconds": 30,
+      "winCondition": "points",
+      "shortTrackEnabled": false,
+      "pinClassesEnabled": true,
+      "snipeEnabled": true,
+      "alliancesEnabled": true,
+      "tradeEnabled": true,
+      "pleadEnabled": true,
+      "bountiesEnabled": true,
+      "chaosTilesEnabled": false,
+      "stormEnabled": false,
+      "portalsEnabled": false,
+      "powerUpsEnabled": true,
+      "catchUpLootEnabled": true
+    },
+    "speed_chaos": {
+      "label": "Speed Chaos",
+      "description": "10s blitz turns, shorter outer track, portals, and fast chaos!",
+      "turnTimerSeconds": 10,
+      "winCondition": "classic",
+      "shortTrackEnabled": true,
+      "pinClassesEnabled": true,
+      "snipeEnabled": true,
+      "alliancesEnabled": false,
+      "tradeEnabled": false,
+      "pleadEnabled": false,
+      "bountiesEnabled": true,
+      "chaosTilesEnabled": true,
+      "stormEnabled": true,
+      "portalsEnabled": true,
+      "powerUpsEnabled": true,
+      "catchUpLootEnabled": true
+    },
+    "custom": {
+      "label": "Custom Chaos",
+      "description": "Host toggles every mechanic and win condition individually.",
+      "turnTimerSeconds": 30,
+      "winCondition": "classic",
+      "shortTrackEnabled": false,
+      "pinClassesEnabled": true,
+      "snipeEnabled": true,
+      "alliancesEnabled": true,
+      "tradeEnabled": true,
+      "pleadEnabled": true,
+      "bountiesEnabled": true,
+      "chaosTilesEnabled": true,
+      "stormEnabled": true,
+      "portalsEnabled": true,
+      "powerUpsEnabled": true,
+      "catchUpLootEnabled": true
+    }
+  },
+  "classes": {
+    "standard": {
+      "label": "Runner",
+      "emoji": "🏃",
+      "abilityName": "Steady Pace",
+      "description": "Reliable all-rounder with +1 bonus step boost on exit.",
+      "cooldownTurns": 0,
+      "maxUses": 0
+    },
+    "bishop": {
+      "label": "Bishop",
+      "emoji": "⛪",
+      "abilityName": "Diagonal Snipe",
+      "description": "Snipes an exposed pin aligned diagonally on the board (CD: 3, Uses: 2).",
+      "cooldownTurns": 3,
+      "maxUses": 2
+    },
+    "sniper": {
+      "label": "Sniper",
+      "emoji": "🎯",
+      "abilityName": "Laser Shot",
+      "description": "Long-range straight-line laser snipe on row/col (CD: 4, Uses: 2).",
+      "cooldownTurns": 4,
+      "maxUses": 2
+    },
+    "ninja": {
+      "label": "Ninja",
+      "emoji": "🥷",
+      "abilityName": "Smoke Dash",
+      "description": "Dash +3 extra steps in a puff of smoke (CD: 3, Uses: 3).",
+      "cooldownTurns": 3,
+      "maxUses": 3
+    },
+    "tank": {
+      "label": "Tank",
+      "emoji": "🛡️",
+      "abilityName": "Iron Guard",
+      "description": "Activate a 1-round Shield and resist bombs (CD: 3, Uses: 3).",
+      "cooldownTurns": 3,
+      "maxUses": 3
+    }
+  },
+  "scoring": {
+    "capturePoints": 30,
+    "bountyBonus": 40,
+    "homePinPoints": 50,
+    "mercyPoints": 15,
+    "betrayalPenalty": 10,
+    "targetScore": 200
+  },
+  "storm": {
+    "intervalTurns": 5,
+    "strikeCount": 3,
+    "knockbackSteps": 6
+  },
+  "shortTrackTurnStep": 24,
+  "portals": [
+    [5, 31],
+    [18, 44]
+  ],
+  "chaosTiles": [
+    { "trackIndex": 4, "type": "boost" },
+    { "trackIndex": 11, "type": "loot" },
+    { "trackIndex": 17, "type": "bomb" },
+    { "trackIndex": 24, "type": "boost" },
+    { "trackIndex": 30, "type": "loot" },
+    { "trackIndex": 37, "type": "bomb" },
+    { "trackIndex": 43, "type": "loot" },
+    { "trackIndex": 50, "type": "boost" }
+  ]
+}

@@ -112,3 +112,27 @@ Set any of these environment variables on the frontend (e.g. in Vercel or `clien
 - `VITE_TENOR_API_KEY=<your-tenor-key>`
 
 If no API key is set, the `MemeProvider` falls back automatically to the built-in local meme library. Players can also upload small custom images/GIFs (< 200 KB) directly in the Lobby.
+
+---
+
+## Chaos Ludo Expansion
+
+Alongside **Classic** Ludo, hosts can pick any Chaos preset or build a custom rule mix:
+
+### Game Modes
+- **Classic**: Pure Ludo with CSPRNG dice and optional house rules.
+- **Classic Plus**: Light chaos with mystery orbs and Pin Classes.
+- **Total Chaos**: Pin Classes, Bishop/Sniper snipes, Alliances, Trading, Mercy Pleas, Bounties, Chaos Tiles, Storms, Portals, and Catch-Up Loot.
+- **Betrayal Mode**: Alliances & bounties dominate with points-based scoring.
+- **Speed Chaos**: 10-second blitz turns + half-length track turning home at step 24 + portals & storms.
+- **Custom**: Individually toggle any mechanic and choose the win condition (**Classic 4 Home**, **Points Race to 200**, or **Last Pin Standing**).
+
+### Pin Classes (Lobby Loadout `#1–#4`)
+- **Standard** (`🔵`): Balanced classic pin.
+- **Bishop** (`⛪`): Diagonal / mid-range snipe (cooldown & limited uses).
+- **Sniper** (`🎯`): Long-range orthogonal / forward laser snipe with FX + shake.
+- **Ninja** (`🥷`): Smoke Dash (`+3` steps, limited uses).
+- **Tank** (`🛡️`): Iron Guard (`1-round` Shield + passive Chaos Bomb immunity).
+
+### Tuning Chaos Config
+Edit [shared/src/chaosConfig.json](shared/src/chaosConfig.json) (and [client/public/config/chaos.config.json](client/public/config/chaos.config.json)) to adjust mode presets, class cooldowns/uses, scoring weights, storm cadence, portal pairs, and board tile positions.

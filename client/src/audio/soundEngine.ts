@@ -161,6 +161,54 @@ class SoundEngine {
     });
   }
 
+  playSnipeLaser(): void {
+    this.playTone(1650, 0.18, 'sawtooth', 0.14, 0, 140);
+    this.playTone(110, 0.26, 'square', 0.15, 0.08, 45);
+  }
+
+  playBishopSnipe(): void {
+    this.playTone(880, 0.14, 'triangle', 0.12, 0, 1320);
+    this.playTone(220, 0.22, 'sawtooth', 0.14, 0.08, 65);
+  }
+
+  playPortalWarp(): void {
+    this.playTone(280, 0.25, 'sine', 0.12, 0, 1120);
+    this.playTone(420, 0.24, 'triangle', 0.09, 0.06, 1480);
+  }
+
+  playNinjaSmoke(): void {
+    this.playTone(700, 0.14, 'triangle', 0.09, 0, 180);
+  }
+
+  playExplosion(): void {
+    this.playTone(145, 0.36, 'sawtooth', 0.18, 0, 38);
+    this.playTone(95, 0.28, 'square', 0.14, 0.04, 32);
+  }
+
+  playBetrayalSting(): void {
+    this.playTone(493.88, 0.18, 'sawtooth', 0.13, 0, 466.16);
+    this.playTone(349.23, 0.34, 'sawtooth', 0.14, 0.16, 220);
+  }
+
+  playTaunt(kind: 'airhorn' | 'laugh' | 'violin' | 'bonk'): void {
+    if (this.muted) return;
+    if (kind === 'airhorn') {
+      this.playTone(392, 0.12, 'sawtooth', 0.12, 0);
+      this.playTone(392, 0.12, 'sawtooth', 0.12, 0.14);
+      this.playTone(523.25, 0.35, 'sawtooth', 0.14, 0.28);
+    } else if (kind === 'laugh') {
+      [520, 440, 520, 440, 560].forEach((f, i) => {
+        this.playTone(f, 0.08, 'triangle', 0.11, i * 0.09, f * 0.85);
+      });
+    } else if (kind === 'violin') {
+      [330, 311, 293, 277].forEach((f, i) => {
+        this.playTone(f, 0.22, 'sawtooth', 0.09, i * 0.22, f * 0.94);
+      });
+    } else {
+      this.playCaptureBonk();
+    }
+  }
+
   private startMusicLoop(): void {
     if (this.musicTimer !== null || this.muted || !this.musicEnabled) return;
     // Gentle cheerful pentatonic arpeggio

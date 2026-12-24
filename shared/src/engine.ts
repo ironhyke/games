@@ -5,14 +5,25 @@ import {
   progressToTrackIndex,
 } from './board.js';
 import {
+  DEFAULT_CHAOS_CONFIG,
+  applyChaosLandingEffects,
+  awardCapturePointsAndBounty,
+  checkNonClassicWinConditions,
+  createInitialChaosTiles,
+  handleAllianceBreakOnAttack,
+  processTurnStartChaosEvents,
+} from './chaos.js';
+import {
   BoardOrb,
   COLORS,
   Color,
+  DEFAULT_PIN_LOADOUT,
   DEFAULT_ROOM_CONFIG,
   GameLogEntry,
   GameState,
   LegalMove,
   MoveResult,
+  PinClass,
   PlayerState,
   PlayerStats,
   PowerUpType,
@@ -38,16 +49,36 @@ export function createEmptyStats(): PlayerStats {
     powerUpsUsed: 0,
     consecutiveSixesForfeits: 0,
     skippedTurns: 0,
+    points: 0,
+    snipes: 0,
+    betrayals: 0,
+    merciesGranted: 0,
+    bombsHit: 0,
+    portalsUsed: 0,
+    bountiesClaimed: 0,
+    catchUpLootReceived: 0,
   };
 }
 
-export function createTokensForColor(color: Color): TokenState[] {
-  return [0, 1, 2, 3].map((id) => ({
-    id,
-    color,
-    progress: -1,
-    shieldedUntilTurn: null,
-  }));
+export function createTokensForColor(
+  color: Color,
+  pinClasses: PinClass[] = [...DEFAULT_PIN_LOADOUT],
+  pinClassesEnabled = false,
+): TokenState[] {
+  return [0, 1, 2, 3].map((id) => {
+    const cls: PinClass = pinClassesEnabled ? pinClasses[id] ?? 'standard' : 'standard';
+    const maxUses = DEFAULT_CHAOS_CONFIG.classes[cls]?.maxUses ?? 0;
+    return {
+      id,
+      color,
+      progress: -1,
+      shieldedUntilTurn: null,
+      pinClass: cls,
+      abilityUsesLeft: maxUses,
+      abilityCooldownUntilTurn: 0,
+      eliminated: false,
+    };
+  });
 }
 
 export function createInitialOrbs(enabled: boolean): BoardOrb[] {
@@ -82,6 +113,15 @@ export function createLobbyGameState(roomCode: string, config?: Partial<RoomConf
     legalMoves: [],
     lastMove: null,
     uploadedMemes: [],
+    chaosTiles: [],
+    stormWarnings: [],
+    stormStrikes: [],
+    alliances: [],
+    allianceOffers: [],
+    tradeOffers: [],
+    pleaRequests: [],
+    lastChaosEffect: null,
+    bestMoment: null,
   };
 }
 
@@ -142,22 +182,45 @@ export function getOpponentBlockTrackIndices(state: GameState, moverColor: Color
   return blocked;
 }
 
-export function computeTargetProgress(fromProgress: number, roll: number, doubleStep: boolean): number | null {
+export function advanceStepProgress(progress: number, shortTrackEnabled = false): number {
+  if (shortTrackEnabled && progress === DEFAULT_CHAOS_CONFIG.shortTrackTurnStep) {
+    return 51;
+  }
+  return progress + 1;
+}
+
+export function computePathProgresses(
+  fromProgress: number,
+  roll: number,
+  doubleStep: boolean,
+  shortTrackEnabled = false,
+): number[] | null {
   if (fromProgress === FINISHED_PROGRESS) return null;
 
-  // Leaving yard requires rolling a 6 (even if doubleStep isn't relevant in yard)
   if (fromProgress < 0) {
     if (roll !== 6) return null;
-    // Double step from yard still brings token onto start square (0), or moves 6?
-    // Standard rule: rolling 6 brings token out onto start square (progress 0).
-    // Double step applies to on-board movement; if used on a 6 from yard, let's keep yard exit = 0 (or disallow double_step on yard exit).
-    return doubleStep ? null : 0;
+    return doubleStep ? null : [0];
   }
 
   const steps = doubleStep ? roll * 2 : roll;
-  const target = fromProgress + steps;
-  if (target > FINISHED_PROGRESS) return null;
-  return target;
+  const path: number[] = [];
+  let cur = fromProgress;
+  for (let i = 0; i < steps; i++) {
+    cur = advanceStepProgress(cur, shortTrackEnabled);
+    if (cur > FINISHED_PROGRESS) return null;
+    path.push(cur);
+  }
+  return path;
+}
+
+export function computeTargetProgress(
+  fromProgress: number,
+  roll: number,
+  doubleStep: boolean,
+  shortTrackEnabled = false,
+): number | null {
+  const path = computePathProgresses(fromProgress, roll, doubleStep, shortTrackEnabled);
+  return path && path.length > 0 ? path[path.length - 1] : null;
 }
 
 /**
@@ -178,18 +241,21 @@ export function getLegalMoves(
   const moves: LegalMove[] = [];
 
   for (const token of player.tokens) {
-    const toProgress = computeTargetProgress(token.progress, roll, doubleStep);
-    if (toProgress === null) continue;
+    if (token.eliminated) continue;
+    const path = computePathProgresses(
+      token.progress,
+      roll,
+      doubleStep,
+      state.config.shortTrackEnabled,
+    );
+    if (!path || path.length === 0) continue;
+    const toProgress = path[path.length - 1];
 
     // Check block rule: cannot pass through or land on an opponent block on the outer track
     if (state.config.blockRule && opponentBlocks.size > 0) {
       let blocked = false;
-      if (token.progress < 0) {
-        const startIdx = progressToTrackIndex(color, 0)!;
-        if (opponentBlocks.has(startIdx)) blocked = true;
-      } else {
-        const maxTrackStep = Math.min(toProgress, 50);
-        for (let p = token.progress + 1; p <= maxTrackStep; p++) {
+      for (const p of path) {
+        if (p <= 50) {
           const idx = progressToTrackIndex(color, p);
           if (idx !== null && opponentBlocks.has(idx)) {
             blocked = true;
@@ -207,6 +273,7 @@ export function getLegalMoves(
       for (const opp of state.players) {
         if (opp.isSpectator || opp.removed || !opp.color || opp.color === color) continue;
         for (const oppToken of opp.tokens) {
+          if (oppToken.eliminated) continue;
           const oppIdx = progressToTrackIndex(opp.color, oppToken.progress);
           if (oppIdx === destTrackIdx && !isTokenShielded(oppToken, state.turnCount)) {
             willCapture.push({ color: opp.color, tokenId: oppToken.id });
@@ -256,12 +323,24 @@ export function startGame(state: GameState, now = Date.now()): void {
   state.legalMoves = [];
   state.logs = [];
   state.orbs = createInitialOrbs(state.config.powerUpsEnabled);
+  state.chaosTiles = createInitialChaosTiles(state.config.chaosTilesEnabled);
+  state.stormWarnings = [];
+  state.stormStrikes = [];
+  state.alliances = [];
+  state.allianceOffers = [];
+  state.tradeOffers = [];
+  state.pleaRequests = [];
+  state.lastChaosEffect = null;
+  state.bestMoment = null;
 
   for (const player of state.players) {
     player.finishRank = null;
     player.powerUps = [];
+    player.bounty = 0;
     player.stats = createEmptyStats();
-    player.tokens = player.color ? createTokensForColor(player.color) : [];
+    player.tokens = player.color
+      ? createTokensForColor(player.color, player.pinClasses, state.config.pinClassesEnabled)
+      : [];
   }
 
   setTurnDeadline(state, now);
@@ -288,7 +367,12 @@ function clearExpiredShieldsForPlayer(player: PlayerState, turnCount: number): v
   }
 }
 
-export function advanceTurn(state: GameState, now = Date.now()): void {
+export function advanceTurn(
+  state: GameState,
+  now = Date.now(),
+  randomIndexPicker?: (max: number) => number,
+  randomPowerUpPicker?: () => PowerUpType,
+): void {
   if (state.phase !== 'playing') return;
 
   const unfinished = state.turnOrder.filter((color) => {
@@ -346,6 +430,12 @@ export function advanceTurn(state: GameState, now = Date.now()): void {
   if (current) {
     clearExpiredShieldsForPlayer(current, state.turnCount);
   }
+
+  processTurnStartChaosEvents(
+    state,
+    randomIndexPicker ?? ((max) => Math.floor(Math.random() * max)),
+    randomPowerUpPicker ?? (() => 'shield'),
+  );
 }
 
 export interface RollOutcome {
@@ -583,14 +673,12 @@ export function applyTokenMove(
 
   const fromProgress = token.progress;
   const toProgress = move.toProgress;
-  const pathProgresses: number[] = [];
-  if (fromProgress < 0) {
-    pathProgresses.push(0);
-  } else {
-    for (let p = fromProgress + 1; p <= toProgress; p++) {
-      pathProgresses.push(p);
-    }
-  }
+  const pathProgresses = computePathProgresses(
+    fromProgress,
+    state.currentRoll,
+    state.activeDoubleStep,
+    state.config.shortTrackEnabled,
+  ) ?? [toProgress];
 
   token.progress = toProgress;
 
@@ -617,6 +705,7 @@ export function applyTokenMove(
     for (const opp of state.players) {
       if (opp.isSpectator || opp.removed || !opp.color || opp.color === player.color) continue;
       for (const oppToken of opp.tokens) {
+        if (oppToken.eliminated) continue;
         const oppIdx = progressToTrackIndex(opp.color, oppToken.progress);
         if (oppIdx === destTrackIdx) {
           if (isTokenShielded(oppToken, state.turnCount)) {
@@ -632,8 +721,13 @@ export function applyTokenMove(
             const progressLost = Math.max(0, oppToken.progress);
             oppToken.progress = -1;
             oppToken.shieldedUntilTurn = null;
+            if (state.config.winCondition === 'last_pin_standing') {
+              oppToken.eliminated = true;
+            }
             player.stats.captures += 1;
             opp.stats.capturedCount += 1;
+            handleAllianceBreakOnAttack(state, player, opp);
+            awardCapturePointsAndBounty(state, player, opp, progressLost);
             captured.push({
               color: opp.color,
               tokenId: oppToken.id,
@@ -672,6 +766,7 @@ export function applyTokenMove(
   if (reachedHome) {
     token.shieldedUntilTurn = null;
     player.stats.tokensHome += 1;
+    player.stats.points += DEFAULT_CHAOS_CONFIG.scoring.homePinPoints;
   }
 
   // Log move / capture / home
@@ -753,7 +848,32 @@ export function applyTokenMove(
     powerUpUsed,
   };
 
+  applyChaosLandingEffects(
+    state,
+    player,
+    token,
+    moveResult,
+    randomPowerUpPicker ?? (() => 'shield'),
+  );
+
   state.lastMove = moveResult;
+
+  if (captured.length > 0 && (!state.bestMoment || captured[0].progressLost >= 20)) {
+    state.bestMoment = {
+      id: makeId('hl'),
+      title: `💥 ${player.nickname} bonked ${captured.length} pin${captured.length > 1 ? 's' : ''}!`,
+      description: `${captured[0].progressLost} steps wiped out on turn ${state.turnCount}.`,
+      score: captured[0].progressLost * 2,
+      timestamp: now,
+    };
+  }
+
+  checkNonClassicWinConditions(state);
+  if ((state as GameState).phase === 'finished') {
+    state.activeDoubleStep = false;
+    state.pendingShield = false;
+    return moveResult;
+  }
 
   // Check if match is over
   const activeRemaining = state.turnOrder.filter((c) => {
@@ -789,7 +909,7 @@ export function applyTokenMove(
     // Note: consecutiveSixes stays if rolledSix; if bonus came from capture/home on non-6, consecutiveSixes is already 0
     setTurnDeadline(state, now);
   } else {
-    advanceTurn(state, now);
+    advanceTurn(state, now, undefined, randomPowerUpPicker);
   }
 
   return moveResult;
@@ -943,6 +1063,34 @@ export function computePlayerTitles(players: PlayerState[]): Record<string, stri
     active
       .filter((p) => p.stats.powerUpsUsed === maxPowerUps)
       .forEach((p) => titles[p.id].push('Power Tactician'));
+  }
+
+  const maxBetrayals = Math.max(...active.map((p) => p.stats.betrayals));
+  if (maxBetrayals > 0) {
+    active
+      .filter((p) => p.stats.betrayals === maxBetrayals)
+      .forEach((p) => titles[p.id].push('Backstabber of the Match'));
+  }
+
+  const maxMercies = Math.max(...active.map((p) => p.stats.merciesGranted));
+  if (maxMercies > 0) {
+    active
+      .filter((p) => p.stats.merciesGranted === maxMercies)
+      .forEach((p) => titles[p.id].push('Mercy Merchant'));
+  }
+
+  const maxBombs = Math.max(...active.map((p) => p.stats.bombsHit));
+  if (maxBombs >= 2) {
+    active
+      .filter((p) => p.stats.bombsHit === maxBombs)
+      .forEach((p) => titles[p.id].push('Bomb Magnet'));
+  }
+
+  const maxSnipes = Math.max(...active.map((p) => p.stats.snipes));
+  if (maxSnipes > 0) {
+    active
+      .filter((p) => p.stats.snipes === maxSnipes)
+      .forEach((p) => titles[p.id].push('Deadeye Sniper'));
   }
 
   for (const p of active) {

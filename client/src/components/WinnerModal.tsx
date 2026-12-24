@@ -1,6 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Color, GameState, computePlayerTitles } from '@ludo/shared';
-import { Award, RotateCcw, Trophy, Users } from 'lucide-react';
+import { Award, Play, RotateCcw, Trophy, Users } from 'lucide-react';
+import { soundEngine } from '../audio/soundEngine';
 
 interface WinnerModalProps {
   state: GameState;
@@ -19,6 +20,7 @@ const MEDALS = ['🥇', '🥈', '🥉', '4️⃣'];
 
 export const WinnerModal: React.FC<WinnerModalProps> = ({ state, isHost, onRematch }) => {
   const titles = useMemo(() => computePlayerTitles(state.players), [state.players]);
+  const [replayingMoment, setReplayingMoment] = useState(false);
 
   const rankedPlayers = useMemo(() => {
     const active = state.players.filter((p) => !p.isSpectator && p.color !== null);
@@ -121,13 +123,64 @@ export const WinnerModal: React.FC<WinnerModalProps> = ({ state, isHost, onRemat
                     <strong style={{ color: 'var(--text-primary)' }}>{p.stats.captures}</strong> Captures
                   </div>
                   <div>
-                    <strong style={{ color: 'var(--text-primary)' }}>{p.stats.capturedCount}</strong> Bonked
+                    <strong style={{ color: 'var(--text-primary)' }}>
+                      {state.config.mode !== 'classic' || state.config.winCondition === 'points'
+                        ? `${p.stats.points} pts`
+                        : `${p.stats.capturedCount} Bonked`}
+                    </strong>
                   </div>
                 </div>
+                {state.config.mode !== 'classic' && (
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    {p.stats.snipes > 0 && <span>🎯 {p.stats.snipes} Snipes</span>}
+                    {p.stats.betrayals > 0 && <span>🗡️ {p.stats.betrayals} Betrayals</span>}
+                    {p.stats.merciesGranted > 0 && <span>🕊️ {p.stats.merciesGranted} Mercies</span>}
+                    {p.stats.bombsHit > 0 && <span>💣 {p.stats.bombsHit} Bombs</span>}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
+
+        {state.bestMoment && (
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 14,
+              background: replayingMoment ? 'rgba(245, 158, 11, 0.22)' : 'var(--bg-pill)',
+              border: '1.5px solid #f59e0b',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+              transition: 'background 0.2s ease',
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 800, fontSize: '0.84rem', color: 'var(--accent)' }}>
+                🎬 Highlight of the Match
+              </div>
+              <div style={{ fontWeight: 800, fontSize: '0.94rem' }}>{state.bestMoment.title}</div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                {state.bestMoment.description}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ padding: '7px 12px', fontSize: '0.8rem' }}
+              onClick={() => {
+                setReplayingMoment(true);
+                soundEngine.playExplosion();
+                window.setTimeout(() => setReplayingMoment(false), 1600);
+              }}
+            >
+              <Play size={14} /> {replayingMoment ? 'Replaying...' : 'Replay Moment'}
+            </button>
+          </div>
+        )}
 
         {isHost ? (
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

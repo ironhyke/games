@@ -1,29 +1,56 @@
 import crypto from 'node:crypto';
 import {
   AVATAR_OPTIONS,
+  AbilityOutcome,
   COLORS,
   Color,
+  DEFAULT_PIN_LOADOUT,
+  GameModeId,
   GameState,
   MoveResult,
+  PinClass,
   PlayerState,
   PowerUpType,
   RoomConfig,
+  WinCondition,
   activatePowerUp,
   appendLog,
   applyDiceRoll,
+  applyPinAbility,
   applyTokenMove,
   createEmptyStats,
   createLobbyGameState,
   createTokensForColor,
   getCurrentPlayer,
+  getModePreset,
   handleTurnTimeout,
+  offerTrade,
+  proposeAlliance,
   removePlayerFromMatch,
+  respondAlliance,
+  respondPlea,
+  respondTrade,
   selectMostAdvancedLegalMove,
+  selectPinClassesForPlayer,
+  sendPlea,
   startGame,
 } from '@ludo/shared';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const ALLOWED_TIMERS = new Set([0, 15, 30, 45, 60]);
+const ALLOWED_TIMERS = new Set([0, 10, 15, 30, 45, 60]);
+const VALID_MODES: ReadonlySet<string> = new Set([
+  'classic',
+  'classic_plus',
+  'total_chaos',
+  'betrayal',
+  'speed_chaos',
+  'custom',
+]);
+const VALID_WIN_CONDITIONS: ReadonlySet<string> = new Set([
+  'classic',
+  'points',
+  'last_pin_standing',
+]);
 
 export interface RoomRecord {
   state: GameState;
@@ -141,8 +168,10 @@ export class RoomManager {
       connected: true,
       disconnectedAt: null,
       removed: false,
-      tokens: createTokensForColor('red'),
+      tokens: createTokensForColor('red', DEFAULT_PIN_LOADOUT, state.config.pinClassesEnabled),
+      pinClasses: [...DEFAULT_PIN_LOADOUT],
       powerUps: [],
+      bounty: 0,
       stats: createEmptyStats(),
       finishRank: null,
     };
@@ -235,8 +264,12 @@ export class RoomManager {
       connected: true,
       disconnectedAt: null,
       removed: false,
-      tokens: assignedColor ? createTokensForColor(assignedColor) : [],
+      tokens: assignedColor
+        ? createTokensForColor(assignedColor, DEFAULT_PIN_LOADOUT, room.state.config.pinClassesEnabled)
+        : [],
+      pinClasses: [...DEFAULT_PIN_LOADOUT],
       powerUps: [],
+      bounty: 0,
       stats: createEmptyStats(),
       finishRank: null,
     };
@@ -282,8 +315,26 @@ export class RoomManager {
 
     player.isSpectator = false;
     player.color = color;
-    player.tokens = createTokensForColor(color);
+    player.tokens = createTokensForColor(
+      color,
+      player.pinClasses,
+      room.state.config.pinClassesEnabled,
+    );
     if (player.isHost) player.isReady = true;
+  }
+
+  selectPinClasses(roomCode: string, playerId: string, classes: PinClass[]): void {
+    const room = this.requireRoom(roomCode);
+    selectPinClassesForPlayer(room.state, playerId, classes);
+    const player = this.requirePlayer(room, playerId);
+    if (player.color) {
+      player.tokens = createTokensForColor(
+        player.color,
+        player.pinClasses,
+        room.state.config.pinClassesEnabled,
+      );
+    }
+    room.lastActivityAt = Date.now();
   }
 
   toggleReady(roomCode: string, playerId: string, ready?: boolean): void {
@@ -378,6 +429,66 @@ export class RoomManager {
     room.lastActivityAt = Date.now();
   }
 
+  usePinAbility(
+    roomCode: string,
+    playerId: string,
+    tokenId: number,
+    targetColor?: Color,
+    targetTokenId?: number,
+  ): AbilityOutcome {
+    const room = this.requireRoom(roomCode);
+    this.clearAutoMoveTimer(room);
+    const outcome = applyPinAbility(room.state, playerId, tokenId, targetColor, targetTokenId);
+    room.lastActivityAt = Date.now();
+    this.scheduleTurnTimer(room);
+    return outcome;
+  }
+
+  proposeAlliance(roomCode: string, playerId: string, targetPlayerId: string): void {
+    const room = this.requireRoom(roomCode);
+    proposeAlliance(room.state, playerId, targetPlayerId);
+    room.lastActivityAt = Date.now();
+  }
+
+  respondAlliance(roomCode: string, playerId: string, offerId: string, accept: boolean): void {
+    const room = this.requireRoom(roomCode);
+    respondAlliance(room.state, playerId, offerId, accept);
+    room.lastActivityAt = Date.now();
+  }
+
+  offerTrade(
+    roomCode: string,
+    playerId: string,
+    targetPlayerId: string,
+    offerPowerUp: PowerUpType | null,
+    requestPowerUp: PowerUpType | null,
+    offerPoints: number,
+  ): void {
+    const room = this.requireRoom(roomCode);
+    offerTrade(room.state, playerId, targetPlayerId, offerPowerUp, requestPowerUp, offerPoints);
+    room.lastActivityAt = Date.now();
+  }
+
+  respondTrade(roomCode: string, playerId: string, tradeId: string, accept: boolean): void {
+    const room = this.requireRoom(roomCode);
+    respondTrade(room.state, playerId, tradeId, accept);
+    room.lastActivityAt = Date.now();
+    this.scheduleTurnTimer(room);
+  }
+
+  sendPlea(roomCode: string, playerId: string, targetPlayerId: string, message: string): void {
+    const room = this.requireRoom(roomCode);
+    sendPlea(room.state, playerId, targetPlayerId, message);
+    room.lastActivityAt = Date.now();
+  }
+
+  respondPlea(roomCode: string, playerId: string, pleaId: string, grantMercy: boolean): void {
+    const room = this.requireRoom(roomCode);
+    respondPlea(room.state, playerId, pleaId, grantMercy);
+    room.lastActivityAt = Date.now();
+    this.scheduleTurnTimer(room);
+  }
+
   uploadLobbyMeme(roomCode: string, playerId: string, titleRaw: unknown, dataUrlRaw: unknown): void {
     const room = this.requireRoom(roomCode);
     if (room.state.phase !== 'lobby') {
@@ -446,8 +557,11 @@ export class RoomManager {
     for (const p of room.state.players) {
       p.finishRank = null;
       p.powerUps = [];
+      p.bounty = 0;
       p.stats = createEmptyStats();
-      p.tokens = p.color ? createTokensForColor(p.color) : [];
+      p.tokens = p.color
+        ? createTokensForColor(p.color, p.pinClasses, room.state.config.pinClassesEnabled)
+        : [];
       p.isReady = p.isHost || p.connected;
     }
 
@@ -461,6 +575,15 @@ export class RoomManager {
       room.state.lastRoll = null;
       room.state.turnDeadlineAt = null;
       room.state.orbs = [];
+      room.state.chaosTiles = [];
+      room.state.stormWarnings = [];
+      room.state.stormStrikes = [];
+      room.state.alliances = [];
+      room.state.allianceOffers = [];
+      room.state.tradeOffers = [];
+      room.state.pleaRequests = [];
+      room.state.lastChaosEffect = null;
+      room.state.bestMoment = null;
       appendLog(room.state, {
         type: 'system',
         message: 'Returned to lobby for next match.',
@@ -711,35 +834,46 @@ export class RoomManager {
   private validateConfigPatch(patch?: Partial<RoomConfig>): Partial<RoomConfig> {
     if (!patch || typeof patch !== 'object') return {};
     const out: Partial<RoomConfig> = {};
+
+    if (typeof patch.mode === 'string' && VALID_MODES.has(patch.mode)) {
+      const mode = patch.mode as GameModeId;
+      out.mode = mode;
+      if (mode !== 'custom') {
+        Object.assign(out, getModePreset(mode));
+      }
+    }
+    if (typeof patch.winCondition === 'string' && VALID_WIN_CONDITIONS.has(patch.winCondition)) {
+      out.winCondition = patch.winCondition as WinCondition;
+    }
     if (typeof patch.turnTimerSeconds === 'number' && ALLOWED_TIMERS.has(patch.turnTimerSeconds)) {
       out.turnTimerSeconds = patch.turnTimerSeconds;
     }
-    if (typeof patch.blockRule === 'boolean') {
-      out.blockRule = patch.blockRule;
-    }
-    if (typeof patch.bonusRollOnCaptureOrHome === 'boolean') {
-      out.bonusRollOnCaptureOrHome = patch.bonusRollOnCaptureOrHome;
-    }
-    if (typeof patch.continueAfterFirstWin === 'boolean') {
-      out.continueAfterFirstWin = patch.continueAfterFirstWin;
-    }
-    if (typeof patch.powerUpsEnabled === 'boolean') {
-      out.powerUpsEnabled = patch.powerUpsEnabled;
-    }
-    if (typeof patch.autoMoveSingleOption === 'boolean') {
-      out.autoMoveSingleOption = patch.autoMoveSingleOption;
-    }
-    if (typeof patch.balancedDice === 'boolean') {
-      out.balancedDice = patch.balancedDice;
-    }
-    if (typeof patch.memesEnabled === 'boolean') {
-      out.memesEnabled = patch.memesEnabled;
-    }
-    if (typeof patch.memeOnFirstHome === 'boolean') {
-      out.memeOnFirstHome = patch.memeOnFirstHome;
-    }
-    if (typeof patch.memeShowLoserReaction === 'boolean') {
-      out.memeShowLoserReaction = patch.memeShowLoserReaction;
+    const boolKeys: Array<keyof RoomConfig> = [
+      'blockRule',
+      'bonusRollOnCaptureOrHome',
+      'continueAfterFirstWin',
+      'powerUpsEnabled',
+      'autoMoveSingleOption',
+      'balancedDice',
+      'memesEnabled',
+      'memeOnFirstHome',
+      'memeShowLoserReaction',
+      'pinClassesEnabled',
+      'alliancesEnabled',
+      'bountiesEnabled',
+      'tradeEnabled',
+      'pleadEnabled',
+      'chaosTilesEnabled',
+      'stormEnabled',
+      'portalsEnabled',
+      'catchUpLootEnabled',
+      'shortTrackEnabled',
+    ];
+    for (const key of boolKeys) {
+      const val = patch[key];
+      if (typeof val === 'boolean') {
+        (out as Record<string, unknown>)[key] = val;
+      }
     }
     return out;
   }
